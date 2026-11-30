@@ -5,18 +5,21 @@
 #
 # Needs (see docs/release.md): the Developer ID Application certificate for $PULSE_TEAM in the login
 # keychain, the "oriv-notary" notarytool profile, and the Sparkle signing key (account "ed25519").
-# Publishing is a separate, manual step: upload the DMG to $PULSE_DOWNLOAD_BASE, then the appcast.
+# Publishing is a separate step (docs/release.md): a GitHub release on $PULSE_RELEASES_REPO for the DMG,
+# then the appcast on oriv.dev.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 team="${PULSE_TEAM:-H8MS56JU2Z}"
 profile="${PULSE_NOTARY_PROFILE:-oriv-notary}"
-download_base="${PULSE_DOWNLOAD_BASE:-https://oriv.dev/pulse/downloads}"
+releases_repo="${PULSE_RELEASES_REPO:-santhoshbalaji/oriv-pulse-releases}"
 feed="https://oriv.dev/pulse/appcast.xml"
 
 version=$(awk -F"'" '/MARKETING_VERSION:/ {print $2; exit}' project.yml)
 build=$(awk -F"'" '/CURRENT_PROJECT_VERSION:/ {print $2; exit}' project.yml)
 [[ -n "$version" && -n "$build" ]] || { echo "Couldn't read the version from project.yml" >&2; exit 1; }
+tag="v$version"
+download_base="https://github.com/$releases_repo/releases/download/$tag"
 out="build/release/$version"
 derived="build/release/DerivedData"
 [[ ! -e "$out" ]] || { echo "$out already exists. Remove it, or bump the version." >&2; exit 1; }
@@ -92,9 +95,12 @@ shasum -a 256 "$dmg" | sed "s#  .*#  $(basename "$dmg")#" > "$dmg.sha256"
 log "Sign the update for Sparkle"
 signature=$("$derived/SourcePackages/artifacts/sparkle/Sparkle/bin/sign_update" "$dmg")
 python3 -I scripts/update-appcast.py --appcast release/appcast.xml --version "$version" --build "$build" \
-  --url "$download_base/$(basename "$dmg")" --signature "$signature"
+  --url "$download_base/$(basename "$dmg")" --notes "https://github.com/$releases_repo/releases/tag/$tag" \
+  --signature "$signature"
 
 echo
 echo "Ready: $dmg"
 echo "       release/appcast.xml now lists $version ($build)."
-echo "Next:  upload the DMG to $download_base/, then publish release/appcast.xml as $feed."
+echo "Next:  gh release create $tag \"$dmg\" \"$dmg.sha256\" --repo $releases_repo --title \"Oriv Pulse $version\""
+echo "       Then copy release/appcast.xml to site/pulse/appcast.xml in the Oriv repo and merge it to main;"
+echo "       GitHub Pages publishes it as $feed."

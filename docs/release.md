@@ -19,9 +19,13 @@ Pulse shares these with Oriv Browser (see that repo's `docs/releasing.md`):
    - exports with `Config/ExportOptions.plist`;
    - checks the signature, the Hardened Runtime, the absence of entitlements, the feed URL and the build number;
    - notarizes and staples the app, then builds, signs, notarizes and staples `OrivPulse-<version>.dmg` and checks both with Gatekeeper;
-   - signs the DMG for Sparkle and adds it to `release/appcast.xml`.
-3. Upload `build/release/<version>/OrivPulse-<version>.dmg` to `https://oriv.dev/pulse/downloads/`. Set `PULSE_DOWNLOAD_BASE` before step 2 to host it elsewhere.
-4. Only once the DMG link works, publish `release/appcast.xml` as `https://oriv.dev/pulse/appcast.xml` and commit it here. Installed copies see the update at their next daily check.
+   - signs the DMG for Sparkle and adds it to `release/appcast.xml`, pointing at the GitHub release.
+3. Publish the DMG as a GitHub release on the public [`santhoshbalaji/oriv-pulse-releases`](https://github.com/santhoshbalaji/oriv-pulse-releases) repo (only builds and notes, no source):
+   ```sh
+   gh release create v<version> build/release/<version>/OrivPulse-<version>.dmg{,.sha256} \
+     --repo santhoshbalaji/oriv-pulse-releases --title "Oriv Pulse <version>" --notes "…"
+   ```
+4. Only once the DMG link works, copy `release/appcast.xml` to `site/pulse/appcast.xml` in the Oriv repo (`~/Projects/Oriv`), open a pull request and merge it to `main`. The Pages workflow publishes it as `https://oriv.dev/pulse/appcast.xml`, and installed copies see the update at their next daily check. Commit `release/appcast.xml` here too.
 
 ## Before every release
 
