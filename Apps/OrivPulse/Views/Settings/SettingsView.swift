@@ -166,7 +166,7 @@ private struct AlertSettings: View {
 }
 
 /// Shows, live, that Pulse makes no network connections, and where data lives.
-private struct PrivacySettings: View {
+struct PrivacySettings: View {
     @Environment(PulseModel.self) private var model
     @Environment(PulseSettings.self) private var settings
     @State private var confirmDelete = false
@@ -182,7 +182,14 @@ private struct PrivacySettings: View {
                         Text("\(model.ownSockets.internet)").monospacedDigit()
                     }
                 }
-                Text("Oriv Pulse has no servers, accounts, analytics or tracking. This version never connects to the internet: everything it measures stays on this Mac. You can confirm this independently with a firewall such as LuLu or Little Snitch.")
+                if model.connectionsSeen.isEmpty {
+                    LabeledContent("Connections since Oriv Pulse opened", value: "None")
+                } else {
+                    ForEach(model.connectionsSeen) { connection in
+                        LabeledContent(connection.transport) { Text(connection.remote).monospacedDigit().textSelection(.enabled) }
+                    }
+                }
+                Text("Oriv Pulse has no servers, accounts, analytics or tracking. This version never connects to the internet: everything it measures stays on this Mac. Pulse checks its own connections every few seconds and lists any it finds here. You can confirm this independently with a firewall such as LuLu or Little Snitch.")
                     .font(PulseType.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } header: {
@@ -198,7 +205,15 @@ private struct PrivacySettings: View {
                     .help("Show in Finder")
                 }
                 LabeledContent("Size", value: PulseFormat.bytes(model.store?.sizeOnDisk() ?? 0))
-                LabeledContent("Kept for", value: "24 hours of detail, 30 days of hourly summaries")
+                Picker("Keep history for", selection: $settings.historyDays) {
+                    ForEach(PulseSettings.historyDayChoices, id: \.self) { days in
+                        Text(days == 365 ? "1 year" : "\(days) days").tag(days)
+                    }
+                }
+                .onChange(of: settings.historyDays) { model.applyRetention() }
+                Text("Minute-by-minute detail is kept for 24 hours; hourly summaries, alerts and app launches for the time you choose. Choosing a shorter time deletes older history straight away.")
+                    .font(PulseType.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let error = model.storeError {
                     Text(error).font(PulseType.caption).foregroundStyle(StatusLevel.critical.color)
                 }
@@ -234,6 +249,7 @@ private struct MenuBarPreview: View {
         case .cpu: Text("\(Image("MenuBarIcon")) \(cpu)")
         case .memory: Text("\(Image("MenuBarIcon")) \(memory)")
         case .cpuAndMemory: Text("\(Image("MenuBarIcon")) \(cpu)  \(memory)")
+        case .cpuGraph: Text("\(Image("MenuBarIcon")) \(Image(nsImage: MenuBarGraph.image(MenuBarGraph.sample)))")
         }
         HStack(spacing: PulseSpacing.large) {
             Image(systemName: "wifi")

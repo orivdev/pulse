@@ -16,21 +16,73 @@ public enum PrivacyInspector {
         }
     }
 
-    public static func socketSummary(pid: Int32 = getpid()) -> SocketSummary {
-        var summary = SocketSummary(internet: 0, local: 0)
+    /// One IPv4 or IPv6 socket: where it connects to, as macOS reports it.
+    public struct Connection: Sendable, Hashable, Identifiable {
+        public var id: String { "\(transport) \(remote)" }
+        /// "TCP" or "UDP".
+        public let transport: String
+        /// "93.184.216.34:443", or "Not connected" for a socket with no remote end (e.g. listening).
+        public let remote: String
+
+        public init(transport: String, remote: String) {
+            self.transport = transport
+            self.remote = remote
+        }
+    }
+
+    /// Every IPv4/IPv6 socket the process has open right now, with its remote address.
+    public static func connections(pid: Int32 = getpid()) -> [Connection] {
+        var result: [Connection] = []
+        forEachSocket(pid: pid) { info in
+            let family = info.psi.soi_family
+            guard family == AF_INET || family == AF_INET6 else { return }
+            let isTCP = info.psi.soi_kind == Int32(SOCKINFO_TCP)
+            let endpoint = isTCP ? info.psi.soi_proto.pri_tcp.tcpsi_ini : info.psi.soi_proto.pri_in
+            result.append(Connection(transport: info.psi.soi_protocol == IPPROTO_TCP ? "TCP" : "UDP",
+                                     remote: remoteAddress(endpoint) ?? "Not connected"))
+        }
+        return result
+    }
+
+    static func remoteAddress(_ endpoint: in_sockinfo) -> String? {
+        let port = UInt16(bigEndian: UInt16(truncatingIfNeeded: endpoint.insi_fport))
+        guard port != 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        var address = endpoint.insi_faddr
+        let isIPv4 = endpoint.insi_vflag & UInt8(INI_IPV4) != 0
+        let text: String? = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: UInt8.self, capacity: MemoryLayout<in6_addr>.size) { bytes in
+                // An IPv4 address sits in the last four bytes of the 16-byte field.
+                let source = isIPv4 ? UnsafeRawPointer(bytes + 12) : UnsafeRawPointer(bytes)
+                guard inet_ntop(isIPv4 ? AF_INET : AF_INET6, source, &buffer, socklen_t(buffer.count)) != nil else { return nil }
+                return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            }
+        }
+        guard let text else { return nil }
+        return isIPv4 ? "\(text):\(port)" : "[\(text)]:\(port)"
+    }
+
+    private static func forEachSocket(pid: Int32, _ body: (socket_fdinfo) -> Void) {
         let bufferSize = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
-        guard bufferSize > 0 else { return summary }
+        guard bufferSize > 0 else { return }
         let stride = MemoryLayout<proc_fdinfo>.stride
         var descriptors = [proc_fdinfo](repeating: proc_fdinfo(), count: Int(bufferSize) / stride + 8)
         let used = descriptors.withUnsafeMutableBytes { raw in
             proc_pidinfo(pid, PROC_PIDLISTFDS, 0, raw.baseAddress, Int32(raw.count))
         }
-        guard used > 0 else { return summary }
+        guard used > 0 else { return }
         for descriptor in descriptors.prefix(Int(used) / stride)
         where descriptor.proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
             var info = socket_fdinfo()
             let size = Int32(MemoryLayout<socket_fdinfo>.size)
             guard proc_pidfdinfo(pid, descriptor.proc_fd, PROC_PIDFDSOCKETINFO, &info, size) == size else { continue }
+            body(info)
+        }
+    }
+
+    public static func socketSummary(pid: Int32 = getpid()) -> SocketSummary {
+        var summary = SocketSummary(internet: 0, local: 0)
+        forEachSocket(pid: pid) { info in
             switch info.psi.soi_family {
             case AF_INET, AF_INET6: summary.internet += 1
             default: summary.local += 1

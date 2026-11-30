@@ -82,7 +82,7 @@ public struct RetentionPolicy: Sendable {
 public actor PulseStore {
     public nonisolated let url: URL
     private let db: SQLiteConnection
-    private let retention: RetentionPolicy
+    private var retention: RetentionPolicy
     private var lastPrune: Date = .distantPast
     /// App rows already written, so unchanged apps aren't rewritten every minute.
     private var writtenApps: [String: WrittenApp] = [:]
@@ -142,6 +142,8 @@ public actor PulseStore {
             id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
             app_key TEXT, title TEXT NOT NULL, message TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS events_by_time ON events (ts);
+        CREATE TABLE IF NOT EXISTS app_launches (ts INTEGER NOT NULL, app_key TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS app_launches_by_app ON app_launches (app_key, ts);
         """)
         try Self.mergeAppKeysIntoBundleIDs(db)
         try Self.clearMisreadEnergy(db)
@@ -305,8 +307,29 @@ public actor PulseStore {
         try db.prepare("DELETE FROM power_minutes WHERE ts < ?").run([.int(Int64(current - retention.minutes))])
         try db.prepare("DELETE FROM power_hours WHERE ts < ?").run([.int(Int64(current - retention.hours))])
         try db.prepare("DELETE FROM events WHERE ts < ?").run([.int(Int64(current - retention.events))])
+        try db.prepare("DELETE FROM app_launches WHERE ts < ?").run([.int(Int64(current - retention.events))])
         try db.execute("DELETE FROM apps WHERE app_key NOT IN (SELECT app_key FROM app_hours) AND app_key NOT IN (SELECT app_key FROM app_minutes)")
         writtenApps = [:]
+    }
+
+    /// How long hourly summaries, alerts and launches are kept. Minute detail is always kept for
+    /// about a day, because the 24-hour views need it. Older rows are removed straight away.
+    public func setRetention(days: Int, now: Date = Date()) throws {
+        let seconds = max(TimeInterval(days) * 86_400, retention.minutes)
+        retention.hours = seconds
+        retention.events = seconds
+        try prune(now: now)
+    }
+
+    /// Records that an app was opened, so frequent relaunches (often crashes) can be spotted.
+    public func recordLaunch(appKey: String, at date: Date = Date()) throws {
+        try db.prepare("INSERT INTO app_launches (ts, app_key) VALUES (?, ?)")
+            .run([.int(Int64(date.timeIntervalSince1970)), .text(appKey)])
+    }
+
+    public func launches(appKey: String, _ interval: DateInterval) throws -> [Date] {
+        try db.prepare("SELECT ts FROM app_launches WHERE app_key = ? AND ts >= ? AND ts <= ? ORDER BY ts")
+            .query([.text(appKey)] + range(interval)) { Date(timeIntervalSince1970: TimeInterval($0.int(0))) }
     }
 
     public func addEvent(kind: String, appKey: String?, title: String, message: String, at date: Date = Date()) throws {
@@ -319,7 +342,7 @@ public actor PulseStore {
     public func deleteAll() throws {
         try db.transaction {
             for table in ["apps", "app_minutes", "app_hours", "system_minutes", "system_hours", "power_minutes", "power_hours",
-                          "events", "meta"] {
+                          "events", "app_launches", "meta"] {
                 try db.execute("DELETE FROM \(table)")
             }
         }
@@ -426,6 +449,35 @@ public actor PulseStore {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    /// The same per-app rows as the CSV, plus whole-Mac minutes, as JSON for scripts and spreadsheets.
+    public func exportJSON(_ interval: DateInterval, now: Date = Date()) throws -> Data {
+        let apps = try db.prepare("""
+        SELECT m.ts, a.name, a.bundle_id, a.kind, m.cpu_avg, m.cpu_max, m.cpu_seconds, m.mem_avg, m.mem_max,
+               m.disk_read, m.disk_write, m.energy, m.procs
+        FROM app_minutes m JOIN apps a ON a.app_key = m.app_key
+        WHERE m.ts >= ? AND m.ts <= ? ORDER BY m.ts, a.name
+        """).query(range(interval)) { row in
+            ExportedAppMinute(timestamp: Date(timeIntervalSince1970: TimeInterval(row.int(0))), app: row.text(1) ?? "",
+                              bundleID: row.text(2), kind: row.text(3) ?? "", cpuAveragePercent: row.double(4),
+                              cpuMaxPercent: row.double(5), cpuSeconds: row.double(6), memoryAverageBytes: Int64(row.double(7)),
+                              memoryMaxBytes: Int64(row.double(8)), diskReadBytesPerSecond: row.double(9),
+                              diskWriteBytesPerSecond: row.double(10), powerWatts: row.double(11), processes: Int(row.int(12)))
+        }
+        let system = try systemSeries(DateInterval(start: interval.start, end: interval.end))
+            .map { point in
+                ExportedSystemMinute(timestamp: point.date, cpuAveragePercent: point.cpuAverage, cpuMaxPercent: point.cpuMax,
+                                     memoryUsedBytes: Int64(point.memoryUsed), memoryTotalBytes: Int64(point.memoryTotal),
+                                     memoryPressure: point.pressure.label, macPowerWatts: point.power,
+                                     appPowerWatts: point.appPower, batteryLevel: point.batteryLevel)
+            }
+        let export = HistoryExport(exportedAt: now, start: interval.start, end: interval.end,
+                                   resolution: usesMinutes(interval) ? "minute" : "hour", system: system, apps: apps)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(export)
+    }
+
     /// Size on disk including the write-ahead log.
     public nonisolated func sizeOnDisk() -> UInt64 {
         [url.path, url.path + "-wal", url.path + "-shm"].reduce(0) { total, path in
@@ -444,4 +496,43 @@ public actor PulseStore {
                         memoryMax: row.double(8), energyAverage: row.double(9), activeMinutes: Int(row.double(10)),
                         energyWattHours: row.double(11))
     }
+}
+
+/// The JSON export format. Field names are stable so scripts can rely on them.
+struct HistoryExport: Codable {
+    var exportedAt: Date
+    var start: Date
+    var end: Date
+    /// "minute" for ranges up to a day, otherwise "hour" (system rows only; app rows are always minutes).
+    var resolution: String
+    var system: [ExportedSystemMinute]
+    var apps: [ExportedAppMinute]
+}
+
+struct ExportedSystemMinute: Codable {
+    var timestamp: Date
+    var cpuAveragePercent: Double
+    var cpuMaxPercent: Double
+    var memoryUsedBytes: Int64
+    var memoryTotalBytes: Int64
+    var memoryPressure: String
+    var macPowerWatts: Double?
+    var appPowerWatts: Double
+    var batteryLevel: Double?
+}
+
+struct ExportedAppMinute: Codable {
+    var timestamp: Date
+    var app: String
+    var bundleID: String?
+    var kind: String
+    var cpuAveragePercent: Double
+    var cpuMaxPercent: Double
+    var cpuSeconds: Double
+    var memoryAverageBytes: Int64
+    var memoryMaxBytes: Int64
+    var diskReadBytesPerSecond: Double
+    var diskWriteBytesPerSecond: Double
+    var powerWatts: Double
+    var processes: Int
 }

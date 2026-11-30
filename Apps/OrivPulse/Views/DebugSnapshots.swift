@@ -50,6 +50,11 @@ enum DebugSnapshots {
                        to: folder.appending(path: "onboarding-\(suffix).png"))
                 render(SettingsView().environment(model).environment(model.settings), width: 560, appearance: appearance,
                        to: folder.appending(path: "settings-\(suffix).png"))
+                render(PrivacySettings().environment(model).environment(model.settings).frame(height: 640), width: 560,
+                       appearance: appearance, to: folder.appending(path: "settings-privacy-\(suffix).png"))
+                render(HStack { Text("\(Image("MenuBarIcon")) \(Image(nsImage: MenuBarGraph.image(MenuBarGraph.sample)))") }
+                        .font(.system(size: 13)).padding(8), width: 120, appearance: appearance,
+                       to: folder.appending(path: "menubar-graph-\(suffix).png"))
             }
             NSApp.appearance = nil
             model.quitPulse()

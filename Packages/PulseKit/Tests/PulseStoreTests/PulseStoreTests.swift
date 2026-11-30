@@ -239,4 +239,37 @@ private func makeSnapshot(at date: Date, interval: TimeInterval = 5, apps: [AppS
             #expect(columns == [11])
         }
     }
+
+    @Test func recordsLaunchesAndExportsJSON() async throws {
+        let store = try temporaryStore()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        try await store.recordLaunch(appKey: "dev.test.safari", at: start)
+        try await store.recordLaunch(appKey: "dev.test.safari", at: start + 600)
+        try await store.recordLaunch(appKey: "dev.test.mail", at: start + 600)
+        let range = DateInterval(start: start - 60, end: start + 3600)
+        #expect(try await store.launches(appKey: "dev.test.safari", range).count == 2)
+
+        var aggregator = MinuteAggregator()
+        _ = aggregator.add(makeSnapshot(at: start + 30, apps: [makeApp("safari", cpu: 10, memory: 1_000)], power: 9))
+        try await store.record(try #require(aggregator.flush()), now: start + 60)
+        let data = try await store.exportJSON(range, now: start + 120)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let export = try decoder.decode(HistoryExport.self, from: data)
+        #expect(export.apps.map(\.app) == ["Safari"])
+        #expect(export.system.first?.macPowerWatts == 9)
+        #expect(export.resolution == "minute")
+    }
+
+    @Test func shorterRetentionRemovesOlderHistoryAtOnce() async throws {
+        let store = try temporaryStore()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        try await store.recordLaunch(appKey: "old", at: now - 10 * 86_400)
+        try await store.recordLaunch(appKey: "new", at: now - 3600)
+        try await store.setRetention(days: 7, now: now)
+        let all = DateInterval(start: now - 40 * 86_400, end: now)
+        #expect(try await store.launches(appKey: "old", all).isEmpty)
+        #expect(try await store.launches(appKey: "new", all).count == 1)
+    }
 }
+

@@ -200,6 +200,8 @@ struct AppDetailView: View {
     @Environment(PulseModel.self) private var model
     let appKey: String
     @State private var history: [AppPoint] = []
+    /// When the app was opened in the last 24 hours (regular apps only).
+    @State private var launches: [Date] = []
     @State private var metric: RankMetric = .cpu
     @State private var span: Span = .hour
     @State private var chartSelection: Date?
@@ -247,6 +249,15 @@ struct AppDetailView: View {
                     .textSelection(.enabled)
                 Text("Running for \(PulseFormat.duration(Date().timeIntervalSince(app.launchDate)))")
                     .font(PulseType.caption).foregroundStyle(.secondary)
+                if launches.count > 1 {
+                    // Several launches in a day often means the app is crashing and being reopened.
+                    let often = launches.count >= Self.frequentLaunches
+                    Label("Opened \(launches.count) times in the last 24 hours",
+                          systemImage: often ? StatusLevel.elevated.symbol : "arrow.clockwise")
+                        .font(PulseType.caption)
+                        .foregroundStyle(often ? StatusLevel.elevated.color : .secondary)
+                        .help(often ? "Apps that reopen this often may be crashing. Check for an update." : "")
+                }
             }
         }
     }
@@ -366,9 +377,12 @@ struct AppDetailView: View {
         }
     }
 
+    static let frequentLaunches = 5
+
     private func loadHistory() async {
         guard let store = model.store else { return }
         let now = Date()
+        launches = (try? await store.launches(appKey: appKey, DateInterval(start: now.addingTimeInterval(-86_400), end: now))) ?? []
         history = (try? await store.appSeries(appKey: appKey, DateInterval(start: now.addingTimeInterval(-span.seconds), end: now))) ?? []
     }
 }

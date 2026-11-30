@@ -309,3 +309,22 @@ import Testing
     }
 }
 
+@Suite struct ConnectionListTests {
+    @Test func reportsRemoteAddressOfOwnSockets() throws {
+        // Connecting a UDP socket sends nothing; it only records the remote address.
+        let descriptor = socket(AF_INET, SOCK_DGRAM, 0)
+        try #require(descriptor >= 0)
+        defer { close(descriptor) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = UInt16(9).bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(descriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        try #require(connected == 0)
+        let connections = PrivacyInspector.connections()
+        #expect(connections.contains(PrivacyInspector.Connection(transport: "UDP", remote: "127.0.0.1:9")))
+    }
+}
+

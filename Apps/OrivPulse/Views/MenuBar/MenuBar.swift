@@ -1,3 +1,4 @@
+import AppKit
 import PulseCore
 import PulseDesign
 import SwiftUI
@@ -17,6 +18,7 @@ struct MenuBarLabel: View {
             case .cpu: Text("\(Image("MenuBarIcon")) \(cpu)")
             case .memory: Text("\(Image("MenuBarIcon")) \(memory)")
             case .cpuAndMemory: Text("\(Image("MenuBarIcon")) \(cpu)  \(memory)")
+            case .cpuGraph: Text("\(Image("MenuBarIcon")) \(Image(nsImage: MenuBarGraph.image(model.menuBarGraph)))")
             }
         }
         .monospacedDigit()
@@ -260,5 +262,34 @@ private struct MenuBarAppRow: View {
         // Graceful quit only: the app can still ask to save. Force Quit lives in the main window.
         let outcome = ProcessActions.quit(app: app, processes: model.processes(of: app), force: false)
         model.show(Toast(message: outcome.message, isError: !outcome.succeeded))
+    }
+}
+
+/// A tiny bar graph of recent CPU for the menu bar. Drawn as a template image, so macOS tints it
+/// to match the menu bar in light, dark and tinted appearances.
+enum MenuBarGraph {
+    static let size = NSSize(width: 31, height: 15)
+    /// Shown in the Settings preview before any readings exist.
+    static let sample: [Double] = [12, 18, 15, 30, 55, 42, 25, 20, 35, 60, 48, 30, 22, 18, 26]
+
+    static func image(_ values: [Double]) -> NSImage {
+        let count = PulseModel.menuBarGraphLength
+        let image = NSImage(size: size, flipped: false) { rect in
+            // A faint track so the graph's extent is visible even when the Mac is idle.
+            NSColor.black.withAlphaComponent(0.2).setFill()
+            NSBezierPath(roundedRect: rect.insetBy(dx: 0, dy: 1), xRadius: 2.5, yRadius: 2.5).fill()
+            NSColor.black.setFill()
+            let inner = rect.insetBy(dx: 1.5, dy: 2.5)
+            let slot = inner.width / CGFloat(count)
+            for (index, value) in values.suffix(count).enumerated() {
+                let offset = count - min(values.count, count) + index
+                let height = max(1, inner.height * CGFloat(min(max(value, 0), 100) / 100))
+                NSBezierPath(rect: NSRect(x: inner.minX + CGFloat(offset) * slot, y: inner.minY,
+                                          width: max(slot - 0.6, 0.8), height: height)).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 }

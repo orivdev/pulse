@@ -106,6 +106,11 @@ final class PulseModel {
     @ObservationIgnored private(set) var latest: Snapshot = .empty
     private(set) var attention: [AttentionItem] = []
     private(set) var ownSockets = PrivacyInspector.SocketSummary(internet: 0, local: 0)
+    /// Every internet connection Pulse itself has had open since it started, checked at each full scan.
+    private(set) var connectionsSeen: [PrivacyInspector.Connection] = []
+    /// Recent CPU readings for the menu bar graph, filled only while that option is chosen.
+    private(set) var menuBarGraph: [Double] = []
+    nonisolated static let menuBarGraphLength = 15
     /// Increments whenever a minute of history is written, so history views can reload.
     private(set) var historyRevision = 0
     private(set) var storeError: String?
@@ -168,6 +173,7 @@ final class PulseModel {
             store = nil
             storeError = "History is unavailable: \(error.localizedDescription)"
         }
+        applyRetention()
         let center = NSWorkspace.shared.notificationCenter
         observers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.pauseForSleep() }
@@ -177,10 +183,35 @@ final class PulseModel {
         })
         // The list of open apps only changes when one launches or quits.
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.guiAppCache = nil }
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
+                let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                // Keyed like the sampler keys apps: bundle ID, else bundle path.
+                let launchedKey = name == NSWorkspace.didLaunchApplicationNotification && app?.activationPolicy == .regular
+                    ? app?.bundleIdentifier ?? app?.bundleURL?.standardizedFileURL.path : nil
+                MainActor.assumeIsolated {
+                    self?.guiAppCache = nil
+                    if let launchedKey { self?.recordLaunch(appKey: launchedKey) }
+                }
             })
         }
+    }
+
+    // MARK: History settings
+
+    /// Applies the "Keep history for" setting, removing anything older straight away.
+    func applyRetention() {
+        guard let store else { return }
+        let days = settings.historyDays
+        Task {
+            do { try await store.setRetention(days: days) } catch { storeError = "Couldn't apply the history setting: \(error)" }
+            historyRevision += 1
+        }
+    }
+
+    /// App launches are rare, so each is written straight away rather than batched.
+    private func recordLaunch(appKey: String) {
+        guard settings.recordHistory, let store else { return }
+        Task { try? await store.recordLaunch(appKey: appKey) }
     }
 
     // MARK: Visibility
@@ -270,6 +301,7 @@ final class PulseModel {
         // A baseline has no rates yet, so the next tick scans again for real figures.
         lastFullScan = snapshot.isBaseline ? nil : .now
         latest = snapshot
+        updateConnections()
         updateMenuBar(cpu: snapshot.system.cpu.total, memoryFraction: snapshot.system.memory.usedFraction)
         if !snapshot.isBaseline {
             lastEnergy = snapshot.apps.reduce(0) { $0 + $1.energyRate }
@@ -311,7 +343,23 @@ final class PulseModel {
 
     private func updateMenuBar(cpu: Double, memoryFraction: Double) {
         let reading = MenuBarReading(cpu: cpu, memoryFraction: memoryFraction)
-        if reading != menuBarReading { menuBarReading = reading }
+        if settings.menuBarDisplay == .cpuGraph {
+            var graph = menuBarGraph
+            graph.append(cpu)
+            if graph.count > Self.menuBarGraphLength { graph.removeFirst(graph.count - Self.menuBarGraphLength) }
+            menuBarGraph = graph
+            menuBarReading = reading
+        } else {
+            if !menuBarGraph.isEmpty { menuBarGraph = [] }
+            if reading != menuBarReading { menuBarReading = reading }
+        }
+    }
+
+    /// Pulse's own sockets: a quick look at its own file descriptors, nothing else.
+    private func updateConnections() {
+        let current = PrivacyInspector.connections()
+        let new = current.filter { !connectionsSeen.contains($0) }
+        if !new.isEmpty { connectionsSeen.append(contentsOf: new) }
     }
 
     private func writePendingMinutes() async {

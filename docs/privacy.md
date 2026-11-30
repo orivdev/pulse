@@ -12,7 +12,7 @@ When Sparkle updates (v1.x) and iCloud sync or local-network pairing (v2) are ad
 
 ## How anyone can verify it
 
-1. **In the app.** Settings ▸ Privacy shows a live count of Pulse's own internet sockets (IPv4/IPv6), read from the kernel with `proc_pidinfo(PROC_PIDLISTFDS)`. In v1 it is always 0.
+1. **In the app.** Settings ▸ Privacy shows Pulse's own internet sockets (IPv4/IPv6) right now, and lists every one seen since Pulse opened with its protocol and remote address. They are read from the kernel with `proc_pidinfo(PROC_PIDLISTFDS)` at every full scan (every 5–15 seconds), so a connection shorter than that could be missed; a firewall catches those. In v1 the list is always empty.
 2. **With a firewall.** In LuLu (free, open source) or Little Snitch, Pulse never appears.
 3. **From the command line.** Run `lsof -i -a -p $(pgrep -f "Oriv Pulse.app/Contents/MacOS")`. It prints nothing.
 4. **From the signature.** Run `codesign -d --entitlements - "Oriv Pulse.app"`. It shows no network, iCloud or other entitlements.

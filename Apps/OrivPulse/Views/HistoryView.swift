@@ -27,7 +27,7 @@ struct HistoryView: View {
     @State private var momentApps: [AppUsageSummary] = []
     @State private var loaded = false
     @State private var showMoment = true
-    @State private var exportDocument: CSVDocument?
+    @State private var exportDocument: ExportDocument?
 
     var body: some View {
         let interval = range.interval
@@ -118,15 +118,24 @@ struct HistoryView: View {
             }
             ToolbarSpacer(.fixed)
             ToolbarItem {
-                Button("Export CSV…", systemImage: "square.and.arrow.up") {
-                    Task {
-                        if let csv = try? await model.store?.exportCSV(range.interval) {
-                            exportDocument = CSVDocument(text: csv)
+                Menu("Export", systemImage: "square.and.arrow.up") {
+                    Button("CSV…") {
+                        Task {
+                            if let csv = try? await model.store?.exportCSV(range.interval) {
+                                exportDocument = ExportDocument(data: Data(csv.utf8), type: .commaSeparatedText)
+                            }
+                        }
+                    }
+                    Button("JSON…") {
+                        Task {
+                            if let json = try? await model.store?.exportJSON(range.interval) {
+                                exportDocument = ExportDocument(data: json, type: .json)
+                            }
                         }
                     }
                 }
                 .disabled(system.isEmpty)
-                .help("Export per-app minute data as CSV")
+                .help("Export this range as CSV (per-app minutes) or JSON (per-app and whole-Mac minutes)")
             }
             ToolbarItem {
                 Button("Moment", systemImage: "sidebar.trailing") { showMoment.toggle() }
@@ -139,8 +148,8 @@ struct HistoryView: View {
                 .environment(model)
         }
         .fileExporter(isPresented: Binding(get: { exportDocument != nil }, set: { if !$0 { exportDocument = nil } }),
-                      document: exportDocument, contentType: .commaSeparatedText,
-                      defaultFilename: "Oriv Pulse History \(Date().formatted(.iso8601.year().month().day())).csv") { _ in }
+                      document: exportDocument, contentType: exportDocument?.type ?? .commaSeparatedText,
+                      defaultFilename: "Oriv Pulse History \(Date().formatted(.iso8601.year().month().day()))") { _ in }
         .task(id: "\(range.rawValue)-\(model.historyRevision)") { await load() }
         .task(id: selection) { await loadMoment() }
     }
@@ -360,17 +369,23 @@ private struct HistoryAppIcon: View {
     var body: some View { AppIconView(bundlePath: bundlePath, kind: kind, size: 18) }
 }
 
-struct CSVDocument: FileDocument {
-    static let readableContentTypes: [UTType] = [.commaSeparatedText]
-    var text: String
+/// A finished export (CSV or JSON) handed to the save panel.
+struct ExportDocument: FileDocument {
+    static let readableContentTypes: [UTType] = [.commaSeparatedText, .json]
+    var data: Data
+    var type: UTType
 
-    init(text: String) { self.text = text }
+    init(data: Data, type: UTType) {
+        self.data = data
+        self.type = type
+    }
 
     init(configuration: ReadConfiguration) throws {
-        text = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self)
+        data = configuration.file.regularFileContents ?? Data()
+        type = configuration.contentType
     }
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
-        FileWrapper(regularFileWithContents: Data(text.utf8))
+        FileWrapper(regularFileWithContents: data)
     }
 }
