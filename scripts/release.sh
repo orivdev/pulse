@@ -39,11 +39,11 @@ xcodebuild -project OrivPulse.xcodeproj -scheme OrivPulse -configuration Release
   archive > "$out/archive.log" 2>&1 || { tail -30 "$out/archive.log"; exit 1; }
 
 log "Export with Developer ID"
-options="$out/ExportOptions.plist"
-cp Config/ExportOptions.plist "$options"
-plutil -replace teamID -string "$team" "$options"
+export_options="$out/ExportOptions.plist"
+cp Config/ExportOptions.plist "$export_options"
+plutil -replace teamID -string "$team" "$export_options"
 xcodebuild -exportArchive -archivePath "$out/OrivPulse.xcarchive" -exportPath "$out/export" \
-  -exportOptionsPlist "$options" > "$out/export.log" 2>&1 || { tail -30 "$out/export.log"; exit 1; }
+  -exportOptionsPlist "$export_options" > "$out/export.log" 2>&1 || { tail -30 "$out/export.log"; exit 1; }
 app="$out/export/Oriv Pulse.app"
 
 log "Verify signature, entitlements and update feed"
