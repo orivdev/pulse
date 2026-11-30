@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import PulseDesign
 import SwiftUI
 
 /// `--snapshot <folder>`: renders every screen to PNG in an invisible window, then quits.
@@ -26,15 +27,21 @@ enum DebugSnapshots {
                 NSApp.appearance = NSAppearance(named: appearance)
                 window.appearance = NSAppearance(named: appearance)
                 try? await Task.sleep(for: .seconds(1))
-                for section in SidebarItem.allCases {
+                let screens: [(String, SidebarItem, ActivityMode)] = [
+                    ("overview", .overview, .apps), ("apps", .activity, .apps), ("processes", .activity, .processes),
+                    ("history", .history, .apps), ("insights", .insights, .apps),
+                ]
+                for (name, section, mode) in screens {
                     model.section = section
-                    if section == .apps {
-                        model.selectedAppKey = model.snapshot.apps.max { $0.memoryBytes < $1.memoryBytes }?.key
+                    model.activityMode = mode
+                    if name == "apps" {
+                        model.selectedAppKey = model.snapshot.apps.filter { $0.kind == .app }
+                            .max { $0.memoryBytes < $1.memoryBytes }?.key
                     }
                     try? await Task.sleep(for: .seconds(2))
-                    capture(window, to: folder.appending(path: "\(section.rawValue)-\(suffix).png"))
+                    capture(window, to: folder.appending(path: "\(name)-\(suffix).png"))
                 }
-                render(MenuBarPanel().environment(model).environment(model.settings), width: 340, appearance: appearance,
+                render(MenuBarPanel().environment(model).environment(model.settings), width: PulseLayout.menuBarPanelWidth, appearance: appearance,
                        to: folder.appending(path: "menubar-\(suffix).png"))
                 render(OnboardingView().environment(model).environment(model.settings), width: 520, appearance: appearance,
                        to: folder.appending(path: "onboarding-\(suffix).png"))

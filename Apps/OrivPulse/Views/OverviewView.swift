@@ -2,64 +2,22 @@ import PulseCore
 import PulseDesign
 import SwiftUI
 
-/// Answers "Is everything OK?" at a glance, then shows what's using the Mac right now.
+/// Answers "Is my Mac OK?" at a glance, then shows what's driving the load right now.
 struct OverviewView: View {
     @Environment(PulseModel.self) private var model
-    @State private var sortByMemory = false
 
     var body: some View {
         let snapshot = model.snapshot
-        let system = snapshot.system
         ScrollView {
             VStack(alignment: .leading, spacing: PulseSpacing.xl) {
-                StatusHeadline()
-
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: PulseLayout.tileMinWidth), spacing: PulseSpacing.medium)],
-                          spacing: PulseSpacing.medium) {
-                    MetricTile(kind: .cpu, value: PulseFormat.percent(system.cpu.total), numericValue: system.cpu.total,
-                               detail: "User \(PulseFormat.percent(system.cpu.user)) · System \(PulseFormat.percent(system.cpu.system))",
-                               status: StatusLevel(systemCPU: system.cpu.total),
-                               series: model.live.map(\.cpu), seriesMaximum: 100)
-                    MetricTile(kind: .memory, value: PulseFormat.bytes(system.memory.used),
-                               numericValue: Double(system.memory.used),
-                               detail: "of \(PulseFormat.bytes(system.memory.total)) · Swap \(PulseFormat.bytes(system.memory.swapUsed))",
-                               status: StatusLevel(pressure: system.memory.pressure),
-                               series: model.live.map { $0.memoryFraction * 100 }, seriesMaximum: 100)
-                    MetricTile(kind: .network, value: PulseFormat.rate(system.networkInRate),
-                               numericValue: system.networkInRate,
-                               detail: "Down · Up \(PulseFormat.rate(system.networkOutRate))",
-                               series: model.live.map(\.networkIn))
-                    if let disk = system.disk {
-                        MetricTile(kind: .disk, value: PulseFormat.bytes(disk.free), numericValue: Double(disk.free),
-                                   detail: "free of \(PulseFormat.bytes(disk.total))",
-                                   status: StatusLevel(diskFreeFraction: disk.total == 0 ? 1 : Double(disk.free) / Double(disk.total)))
-                    }
-                }
-
+                StatusStrip()
+                VitalTiles()
                 HStack(alignment: .top, spacing: PulseSpacing.medium) {
-                    PulseCard {
-                        VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                            SectionHeader("Using the most right now") {
-                                Picker("Sort", selection: $sortByMemory) {
-                                    Text("CPU").tag(false)
-                                    Text("Memory").tag(true)
-                                }
-                                .pickerStyle(.segmented)
-                                .labelsHidden()
-                                .fixedSize()
-                            }
-                            TopAppsList(apps: topApps(snapshot.apps), showMemoryBar: sortByMemory, limit: 6)
-                            Button("Show All Apps") { model.section = .apps }
-                                .buttonStyle(.link)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-
-                    VStack(spacing: PulseSpacing.medium) {
-                        AttentionCard()
-                        ThisMacCard()
-                    }
-                    .frame(maxWidth: 380)
+                    TopAppsCard()
+                        .frame(maxWidth: .infinity)
+                        .layoutPriority(1)
+                    ThisMacCard()
+                        .frame(minWidth: 300, maxWidth: 380)
                 }
             }
             .padding(PulseSpacing.xl)
@@ -69,97 +27,244 @@ struct OverviewView: View {
         .navigationTitle("Overview")
         .navigationSubtitle(snapshot.date == .distantPast ? "Measuring…" : "Updated \(snapshot.date.formatted(date: .omitted, time: .standard))")
     }
-
-    private func topApps(_ apps: [AppSample]) -> [AppSample] {
-        apps.sorted { sortByMemory ? $0.memoryBytes > $1.memoryBytes : $0.cpuPercent > $1.cpuPercent }
-    }
 }
 
-private struct StatusHeadline: View {
+// MARK: Status
+
+/// One calm line when all is well; attention items appear inline, with their action, only when needed.
+private struct StatusStrip: View {
     @Environment(PulseModel.self) private var model
 
     var body: some View {
         let system = model.snapshot.system
-        let (level, title, detail) = headline(system)
-        HStack(spacing: PulseSpacing.medium) {
-            Image(systemName: level.symbol)
-                .font(.system(size: 28))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(level.color)
+        let (level, title) = headline(system)
+        VStack(alignment: .leading, spacing: PulseSpacing.medium) {
+            HStack(spacing: PulseSpacing.medium) {
+                Image(systemName: level.symbol)
+                    .font(.system(size: 26))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(level.color)
+                VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
+                    Text(title).font(PulseType.windowTitle)
+                    Text(facts(system)).font(PulseType.detail).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            .accessibilityElement(children: .combine)
+
+            if !model.attention.isEmpty {
+                VStack(spacing: PulseSpacing.small) {
+                    ForEach(model.attention) { item in
+                        AttentionRow(item: item)
+                    }
+                }
+                .padding(PulseSpacing.medium)
+                .background(StatusLevel.elevated.color.opacity(0.1),
+                            in: RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous))
+            }
+        }
+    }
+
+    private func facts(_ system: SystemStats) -> String {
+        if model.snapshot.date == .distantPast { return "The first reading takes a few seconds." }
+        let apps = model.snapshot.apps.reduce(0) { $0 + ($1.kind == .app ? 1 : 0) }
+        return "Up \(PulseFormat.duration(system.uptime)) · \(apps) apps open · \(system.processCount) processes"
+    }
+
+    private func headline(_ system: SystemStats) -> (StatusLevel, String) {
+        if model.snapshot.date == .distantPast { return (.normal, "Measuring your Mac…") }
+        if let first = model.attention.first {
+            let level: StatusLevel = if case .memoryPressure(.critical) = first.kind { .critical } else { .elevated }
+            return (level, model.attention.count == 1 ? "One thing needs attention" : "\(model.attention.count) things need attention")
+        }
+        if system.memory.pressure >= .warning { return (StatusLevel(pressure: system.memory.pressure), "Memory is under pressure") }
+        if system.thermal >= .serious { return (StatusLevel(thermal: system.thermal), "Your Mac is running hot") }
+        return (.normal, "Everything looks normal")
+    }
+}
+
+struct AttentionRow: View {
+    @Environment(PulseModel.self) private var model
+    let item: AttentionItem
+
+    var body: some View {
+        HStack(alignment: .top, spacing: PulseSpacing.small) {
+            Image(systemName: StatusLevel.elevated.symbol)
+                .foregroundStyle(StatusLevel.elevated.color)
             VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
-                Text(title).font(PulseType.windowTitle)
-                Text(detail).font(PulseType.detail).foregroundStyle(.secondary)
+                Text(item.title).font(PulseType.bodyEmphasized)
+                Text(item.detail).font(PulseType.detail).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: PulseSpacing.small)
+            if case let .sustainedCPU(key) = item.kind, let app = model.app(forKey: key) {
+                Button("Show") { model.showApp(key) }
+                    .controlSize(.small)
+                if app.isControllable {
+                    Button("Quit…") { model.requestQuit(.app(app)) }
+                        .controlSize(.small)
+                }
             }
         }
         .accessibilityElement(children: .combine)
     }
+}
 
-    private func headline(_ system: SystemStats) -> (StatusLevel, String, String) {
-        let facts = "Up \(PulseFormat.duration(system.uptime)) · \(system.processCount) processes · \(model.snapshot.apps.filter { $0.kind == .app }.count) apps open"
-        if model.snapshot.date == .distantPast { return (.normal, "Measuring your Mac…", "The first reading takes a few seconds.") }
-        if let first = model.attention.first {
-            let level: StatusLevel = if case .memoryPressure(.critical) = first.kind { .critical } else { .elevated }
-            return (level, first.title, first.detail)
+// MARK: Tiles
+
+private struct VitalTiles: View {
+    @Environment(PulseModel.self) private var model
+
+    var body: some View {
+        let system = model.snapshot.system
+        let live = model.live
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: PulseLayout.tileMinWidth), spacing: PulseSpacing.medium)],
+                  spacing: PulseSpacing.medium) {
+            let cpuSeries = live.map(\.cpu)
+            MetricTile(kind: .cpu, value: PulseFormat.percent(system.cpu.total),
+                       detail: "User \(PulseFormat.percent(system.cpu.user)) · System \(PulseFormat.percent(system.cpu.system))",
+                       status: StatusLevel(systemCPU: system.cpu.total),
+                       series: cpuSeries, seriesMaximum: Sparkline.scale(for: cpuSeries, floor: 30, ceiling: 100))
+
+            MetricTile(kind: .memory, value: PulseFormat.bytes(system.memory.used),
+                       detail: "of \(PulseFormat.bytes(system.memory.total)) · Swap \(PulseFormat.bytes(system.memory.swapUsed))",
+                       status: StatusLevel(pressure: system.memory.pressure)) {
+                MemoryCompositionBar(memory: system.memory, height: 10)
+            }
+
+            let energySeries = live.map(\.energy)
+            MetricTile(kind: .energy, value: PulseFormat.power(live.last?.energy ?? 0), detail: energyDetail(system)) {
+                Sparkline(values: energySeries, color: MetricKind.energy.color,
+                          maximum: Sparkline.scale(for: energySeries, floor: 1, ceiling: .infinity))
+            }
+
+            if let disk = system.disk {
+                let used = disk.total == 0 ? 0 : 1 - Double(disk.free) / Double(disk.total)
+                MetricTile(kind: .disk, value: "\(PulseFormat.bytes(disk.free)) free",
+                           detail: "of \(PulseFormat.bytes(disk.total))",
+                           status: StatusLevel(diskFreeFraction: 1 - used)) {
+                    UsageBar(fraction: used, color: MetricKind.disk.color, height: 10)
+                }
+            }
         }
-        if system.memory.pressure >= .warning {
-            return (StatusLevel(pressure: system.memory.pressure), "Memory is under pressure", facts)
-        }
-        if system.thermal >= .serious {
-            return (StatusLevel(thermal: system.thermal), "Your Mac is running hot", facts)
-        }
-        return (.normal, "Everything looks normal", facts)
+    }
+
+    private func energyDetail(_ system: SystemStats) -> String {
+        guard let battery = system.battery else { return "Apps · Thermal \(system.thermal.label.lowercased())" }
+        let level = "\(Int((battery.level * 100).rounded()))%"
+        if battery.isCharging { return "Apps · Battery \(level), charging" }
+        if battery.isOnACPower { return "Apps · Battery \(level), on power" }
+        if let minutes = battery.minutesRemaining { return "Apps · Battery \(level), \(PulseFormat.duration(TimeInterval(minutes * 60))) left" }
+        return "Apps · Battery \(level)"
     }
 }
 
-/// Compact ranked list with inline bars and a hover Quit button.
-struct TopAppsList: View {
+// MARK: Top apps
+
+enum RankMetric: String, CaseIterable, Identifiable {
+    case cpu, memory, energy
+    var id: String { rawValue }
+    var title: String { kind.title }
+    var kind: MetricKind {
+        switch self {
+        case .cpu: .cpu
+        case .memory: .memory
+        case .energy: .energy
+        }
+    }
+
+    func value(_ app: AppSample) -> Double {
+        switch self {
+        case .cpu: app.cpuPercent
+        case .memory: Double(app.memoryBytes)
+        case .energy: app.energyRate
+        }
+    }
+
+    func format(_ app: AppSample) -> String {
+        switch self {
+        case .cpu: PulseFormat.percent(app.cpuPercent)
+        case .memory: PulseFormat.bytes(app.memoryBytes)
+        case .energy: PulseFormat.power(app.energyRate)
+        }
+    }
+
+    func top(_ apps: [AppSample], limit: Int) -> [AppSample] {
+        Array(apps.sorted { value($0) != value($1) ? value($0) > value($1) : $0.name < $1.name }.prefix(limit))
+    }
+}
+
+private struct TopAppsCard: View {
     @Environment(PulseModel.self) private var model
-    let apps: [AppSample]
-    var showMemoryBar = false
-    var limit = 5
+    @AppStorage("overviewRankMetric") private var metric: RankMetric = .cpu
 
     var body: some View {
-        let shown = Array(apps.prefix(limit))
-        let maxMemory = Double(shown.map(\.memoryBytes).max() ?? 1)
-        VStack(spacing: PulseSpacing.xs) {
-            ForEach(shown) { app in
-                TopAppRow(app: app, fraction: showMemoryBar ? Double(app.memoryBytes) / max(maxMemory, 1)
-                                                            : app.cpuPercent / max(100, shown.first?.cpuPercent ?? 100),
-                          metric: showMemoryBar ? .memory : .cpu)
+        PulseCard {
+            VStack(alignment: .leading, spacing: PulseSpacing.medium) {
+                SectionHeader("Top apps") {
+                    Picker("Rank by", selection: $metric) {
+                        ForEach(RankMetric.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                AppRankingList(apps: metric.top(model.snapshot.apps, limit: 6), metric: metric)
+                Button("Show All in Activity") {
+                    model.activityMode = .apps
+                    model.section = .activity
+                }
+                .buttonStyle(.link)
             }
         }
     }
 }
 
-private struct TopAppRow: View {
+/// Ranked apps with the ranking metric emphasised and a compact bar beside it.
+/// Rows open the app in Activity; Quit appears on hover and in the context menu.
+struct AppRankingList: View {
+    @Environment(PulseModel.self) private var model
+    let apps: [AppSample]
+    let metric: RankMetric
+
+    var body: some View {
+        let top = max(apps.map(metric.value).max() ?? 1, metric == .cpu ? 100 : 0.0001)
+        VStack(spacing: PulseSpacing.xxs) {
+            ForEach(apps) { app in
+                AppRankingRow(app: app, metric: metric, fraction: metric.value(app) / top)
+            }
+            if apps.isEmpty {
+                Text("Nothing to show yet.").font(PulseType.detail).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+private struct AppRankingRow: View {
     @Environment(PulseModel.self) private var model
     @State private var hovering = false
     let app: AppSample
+    let metric: RankMetric
     let fraction: Double
-    let metric: MetricKind
 
     var body: some View {
         HStack(spacing: PulseSpacing.small) {
             AppIconView(bundlePath: app.bundlePath, kind: app.kind)
-            VStack(alignment: .leading, spacing: PulseSpacing.xs) {
-                HStack {
-                    Text(app.name).font(PulseType.body).lineLimit(1)
-                    if app.processCount > 1 {
-                        Text("\(app.processCount)").font(PulseType.badge).foregroundStyle(.secondary)
-                            .help("\(app.processCount) processes")
-                    }
-                    Spacer(minLength: PulseSpacing.small)
-                    Text(PulseFormat.percent(app.cpuPercent))
-                        .font(PulseType.metricInline)
-                        .foregroundStyle(metric == .cpu ? .primary : .secondary)
-                        .frame(width: 52, alignment: .trailing)
-                    Text(PulseFormat.bytes(app.memoryBytes))
-                        .font(PulseType.metricInline)
-                        .foregroundStyle(metric == .memory ? .primary : .secondary)
-                        .frame(width: 72, alignment: .trailing)
-                }
-                UsageBar(fraction: fraction, color: metric.color)
+            Text(app.name).font(PulseType.body).lineLimit(1)
+            if app.processCount > 1 {
+                Text(verbatim: "\(app.processCount)").font(PulseType.badge).foregroundStyle(.tertiary)
+                    .help("\(app.processCount) processes")
             }
+            Spacer(minLength: PulseSpacing.small)
+            UsageBar(fraction: fraction, color: metric.kind.color)
+                .frame(width: PulseLayout.inlineBarWidth)
+            Text(metric.format(app))
+                .font(PulseType.metricInline)
+                .frame(width: 64, alignment: .trailing)
+            Text(metric == .memory ? PulseFormat.percent(app.cpuPercent) : PulseFormat.bytes(app.memoryBytes))
+                .font(PulseType.metricInline)
+                .foregroundStyle(.secondary)
+                .frame(width: 64, alignment: .trailing)
             Button {
                 model.requestQuit(.app(app))
             } label: {
@@ -168,15 +273,23 @@ private struct TopAppRow: View {
             .buttonStyle(.borderless)
             .help(app.isControllable ? "Quit \(app.name)…" : (app.restriction.explanation ?? ""))
             .disabled(!app.isControllable)
-            .opacity(hovering ? 1 : 0)
-            .accessibilityLabel("Quit \(app.name)")
+            .opacity(hovering && app.isControllable ? 1 : 0)
+            .accessibilityHidden(true)
         }
-        .padding(.vertical, PulseSpacing.xxs)
+        .padding(.vertical, PulseSpacing.xs)
+        .padding(.horizontal, PulseSpacing.xs)
+        .background(hovering ? Color.primary.opacity(0.05) : .clear,
+                    in: RoundedRectangle(cornerRadius: PulseRadius.control, style: .continuous))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .onTapGesture { model.showApp(app.key) }
         .contextMenu { AppContextMenu(model: model, app: app) }
         .accessibilityElement(children: .combine)
-        .accessibilityValue("CPU \(PulseFormat.percent(app.cpuPercent)), memory \(PulseFormat.bytes(app.memoryBytes))")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue("\(metric.title) \(metric.format(app))")
+        .accessibilityHint("Shows the app in Activity")
+        .accessibilityAction { model.showApp(app.key) }
+        .accessibilityAction(named: "Quit") { if app.isControllable { model.requestQuit(.app(app)) } }
     }
 }
 
@@ -185,6 +298,7 @@ struct AppContextMenu: View {
     let app: AppSample
 
     var body: some View {
+        Button("Show in Activity") { model.showApp(app.key) }
         Button("Quit \(app.name)…") { model.requestQuit(.app(app)) }
             .disabled(!app.isControllable)
         Divider()
@@ -205,52 +319,7 @@ struct AppContextMenu: View {
     }
 }
 
-struct AttentionCard: View {
-    @Environment(PulseModel.self) private var model
-
-    var body: some View {
-        PulseCard {
-            VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                SectionHeader("Needs attention")
-                if model.attention.isEmpty {
-                    Label("Nothing needs attention", systemImage: StatusLevel.normal.symbol)
-                        .foregroundStyle(StatusLevel.normal.color)
-                        .font(PulseType.body)
-                    Text("Pulse lets you know when an app uses a lot of CPU for a long time, or memory runs low.")
-                        .font(PulseType.detail)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    ForEach(model.attention) { item in
-                        AttentionRow(item: item)
-                    }
-                }
-            }
-        }
-    }
-}
-
-struct AttentionRow: View {
-    @Environment(PulseModel.self) private var model
-    let item: AttentionItem
-
-    var body: some View {
-        HStack(alignment: .top, spacing: PulseSpacing.small) {
-            Image(systemName: StatusLevel.elevated.symbol)
-                .foregroundStyle(StatusLevel.elevated.color)
-            VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
-                Text(item.title).font(PulseType.bodyEmphasized)
-                Text(item.detail).font(PulseType.detail).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: PulseSpacing.small)
-            if case let .sustainedCPU(key) = item.kind, let app = model.app(forKey: key), app.isControllable {
-                Button("Quit…") { model.requestQuit(.app(app)) }
-                    .controlSize(.small)
-            }
-        }
-        .accessibilityElement(children: .combine)
-    }
-}
+// MARK: This Mac
 
 private struct ThisMacCard: View {
     @Environment(PulseModel.self) private var model
@@ -260,62 +329,33 @@ private struct ThisMacCard: View {
         PulseCard {
             VStack(alignment: .leading, spacing: PulseSpacing.medium) {
                 SectionHeader("This Mac")
-                Grid(alignment: .leading, horizontalSpacing: PulseSpacing.large, verticalSpacing: PulseSpacing.small) {
+                VStack(spacing: PulseSpacing.small) {
                     fact("Temperature", system.thermal.label, level: StatusLevel(thermal: system.thermal))
                     fact("Memory pressure", system.memory.pressure.label, level: StatusLevel(pressure: system.memory.pressure))
+                    fact("Network", "↓ \(PulseFormat.rate(system.networkInRate))   ↑ \(PulseFormat.rate(system.networkOutRate))")
                     if let battery = system.battery {
                         fact("Battery", "\(Int((battery.level * 100).rounded()))%" + (battery.isCharging ? " · Charging" : battery.isOnACPower ? " · On power" : ""))
                     }
                     fact("Uptime", PulseFormat.duration(system.uptime))
                     fact("Processes", "\(system.processCount) · \(system.threadCount) threads")
                 }
-                CoreBars(cpu: system.cpu)
+                Divider()
+                Text("CPU cores").font(PulseType.sectionLabel).foregroundStyle(.secondary)
+                CoreClusterView(cpu: system.cpu)
             }
         }
     }
 
     private func fact(_ title: String, _ value: String, level: StatusLevel? = nil) -> some View {
-        GridRow {
-            Text(title).font(PulseType.detail).foregroundStyle(.secondary)
-            HStack(spacing: PulseSpacing.xs) {
-                if let level, level != .normal {
-                    Image(systemName: level.symbol).foregroundStyle(level.color).font(PulseType.caption)
-                }
-                Text(value).font(PulseType.detail).monospacedDigit()
+        HStack(spacing: PulseSpacing.xs) {
+            Text(title).foregroundStyle(.secondary)
+            Spacer(minLength: PulseSpacing.small)
+            if let level, level != .normal {
+                Image(systemName: level.symbol).foregroundStyle(level.color).font(PulseType.caption)
             }
+            Text(value).monospacedDigit().lineLimit(1)
         }
+        .font(PulseType.detail)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// Per-core load, efficiency cores first (the kernel lists them first on Apple silicon).
-struct CoreBars: View {
-    let cpu: CPUStats
-
-    var body: some View {
-        if !cpu.cores.isEmpty {
-            VStack(alignment: .leading, spacing: PulseSpacing.xs) {
-                HStack(alignment: .bottom, spacing: 3) {
-                    ForEach(Array(cpu.cores.enumerated()), id: \.offset) { index, load in
-                        let isEfficiency = index < cpu.efficiencyCoreCount
-                        ZStack(alignment: .bottom) {
-                            RoundedRectangle(cornerRadius: 2).fill(.quaternary)
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(MetricKind.cpu.color.opacity(isEfficiency ? 0.55 : 1))
-                                .frame(height: max(28 * load / 100, load > 0 ? 1 : 0))
-                        }
-                        .frame(width: 8, height: 28)
-                        .help("\(isEfficiency ? "Efficiency" : "Performance") core \(index + 1): \(PulseFormat.percent(load))")
-                    }
-                }
-                if cpu.efficiencyCoreCount > 0 {
-                    Text("\(cpu.efficiencyCoreCount) efficiency · \(cpu.performanceCoreCount) performance cores")
-                        .font(PulseType.caption).foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("CPU cores")
-            .accessibilityValue(cpu.cores.map { PulseFormat.percent($0) }.joined(separator: ", "))
-        }
     }
 }

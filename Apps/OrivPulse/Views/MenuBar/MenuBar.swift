@@ -25,118 +25,238 @@ struct MenuBarLabel: View {
     }
 }
 
-/// The dropdown: status, gauges, top apps with one-click quit, and shortcuts.
+/// The dropdown: status, live vitals, top apps with one-click access, and shortcuts.
+/// Content sits on the system's glass panel, so controls here use standard (non-glass) styles.
 struct MenuBarPanel: View {
     @Environment(PulseModel.self) private var model
     @Environment(\.openSettings) private var openSettings
+    @AppStorage("menuRankMetric") private var metric: RankMetric = .cpu
 
     var body: some View {
         let system = model.snapshot.system
         VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-            HStack(spacing: PulseSpacing.small) {
-                Image("MenuBarIcon").foregroundStyle(PulseColor.brand)
-                Text("Oriv Pulse").font(PulseType.headline)
-                Spacer()
-                if let first = model.attention.first {
-                    StatusBadge(.elevated, text: first.kind == .memoryPressure(.critical) ? "Memory critical" : "Needs attention")
-                } else {
-                    StatusBadge(StatusLevel(pressure: system.memory.pressure),
-                                text: system.memory.pressure == .normal ? "All good" : nil)
-                }
-            }
-
-            HStack(spacing: PulseSpacing.large) {
-                GaugeRing(fraction: system.cpu.total / 100, color: MetricKind.cpu.color,
-                          label: PulseFormat.percent(system.cpu.total), caption: "CPU")
-                    .frame(width: 70, height: 70)
-                GaugeRing(fraction: system.memory.usedFraction, color: MetricKind.memory.color,
-                          label: PulseFormat.percent(system.memory.usedFraction * 100), caption: "Memory")
-                    .frame(width: 70, height: 70)
-                VStack(alignment: .leading, spacing: PulseSpacing.xs) {
-                    fact("Used", PulseFormat.bytes(system.memory.used))
-                    fact("Pressure", system.memory.pressure.label)
-                    fact("Network", "↓ \(PulseFormat.rate(system.networkInRate))")
-                    fact("", "↑ \(PulseFormat.rate(system.networkOutRate))")
-                }
-            }
-            .frame(maxWidth: .infinity)
-
+            header(system)
+            vitals(system)
             if let item = model.attention.first {
                 AttentionRow(item: item)
                     .padding(PulseSpacing.small)
-                    .background(StatusLevel.elevated.color.opacity(0.1), in: RoundedRectangle(cornerRadius: PulseRadius.tile))
+                    .background(StatusLevel.elevated.color.opacity(0.1),
+                                in: RoundedRectangle(cornerRadius: PulseRadius.tile, style: .continuous))
             }
-
             VStack(alignment: .leading, spacing: PulseSpacing.xs) {
-                Text("Top apps").font(PulseType.sectionLabel).foregroundStyle(.secondary)
-                ForEach(model.snapshot.apps.sorted { $0.cpuPercent > $1.cpuPercent }.prefix(5)) { app in
-                    MenuBarAppRow(app: app)
+                HStack {
+                    Text("Top apps").font(PulseType.sectionLabel).foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("Rank by", selection: $metric) {
+                        ForEach(RankMetric.allCases) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .fixedSize()
                 }
+                MenuBarAppList(metric: metric)
             }
-
             Divider()
-
-            HStack {
-                Button("Open Oriv Pulse") { model.openMainWindow() }
-                    .buttonStyle(.glassProminent)
-                Spacer()
-                Button("Settings", systemImage: "gearshape") {
-                    NSApp.activate()
-                    openSettings()
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.glass)
-                .help("Settings")
-                Button("Quit Oriv Pulse", systemImage: "power") { model.quitPulse() }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.glass)
-                    .help("Quit Oriv Pulse (monitoring stops)")
-            }
+            footer
         }
         .padding(PulseSpacing.large)
         .frame(width: PulseLayout.menuBarPanelWidth)
         .quitConfirmation()
+        .overlay(alignment: .bottom) { ToastView() }
         .onAppear { model.setVisible(true, surface: "menu") }
         .onDisappear { model.setVisible(false, surface: "menu") }
     }
 
-    private func fact(_ title: String, _ value: String) -> some View {
-        HStack(spacing: PulseSpacing.xs) {
-            Text(title).font(PulseType.caption).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
-            Text(value).font(PulseType.caption).monospacedDigit().lineLimit(1)
+    private func header(_ system: SystemStats) -> some View {
+        HStack(spacing: PulseSpacing.small) {
+            Image("MenuBarIcon").foregroundStyle(PulseColor.brand)
+            Text("Oriv Pulse").font(PulseType.headline)
+            Spacer()
+            if let first = model.attention.first {
+                StatusBadge(.elevated, text: first.kind == .memoryPressure(.critical) ? "Memory critical" : "Needs attention")
+            } else if system.memory.pressure != .normal {
+                StatusBadge(StatusLevel(pressure: system.memory.pressure), text: "Memory \(system.memory.pressure.label.lowercased())")
+            } else {
+                Label("All good", systemImage: StatusLevel.normal.symbol)
+                    .font(PulseType.caption)
+                    .foregroundStyle(.secondary)
+                    .symbolRenderingMode(.hierarchical)
+            }
         }
+    }
+
+    private func vitals(_ system: SystemStats) -> some View {
+        let recent = model.live.suffix(60).map(\.cpu)
+        return VStack(alignment: .leading, spacing: PulseSpacing.medium) {
+            HStack(alignment: .center, spacing: PulseSpacing.medium) {
+                VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
+                    Text("CPU").font(PulseType.sectionLabel).foregroundStyle(.secondary)
+                    Text(PulseFormat.percent(system.cpu.total)).font(PulseType.metricMedium)
+                }
+                .frame(width: 64, alignment: .leading)
+                Sparkline(values: recent, color: MetricKind.cpu.color,
+                          maximum: Sparkline.scale(for: recent, floor: 30, ceiling: 100))
+                    .frame(height: 30)
+                VStack(alignment: .trailing, spacing: PulseSpacing.xxs) {
+                    Text("User \(PulseFormat.percent(system.cpu.user))")
+                    Text("System \(PulseFormat.percent(system.cpu.system))")
+                }
+                .font(PulseType.caption).foregroundStyle(.secondary).monospacedDigit()
+                .fixedSize()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("CPU")
+            .accessibilityValue(PulseFormat.percent(system.cpu.total))
+
+            VStack(alignment: .leading, spacing: PulseSpacing.xs) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Memory").font(PulseType.sectionLabel).foregroundStyle(.secondary)
+                        .frame(width: 64, alignment: .leading)
+                    Text("\(PulseFormat.bytes(system.memory.used)) of \(PulseFormat.bytes(system.memory.total))")
+                        .font(PulseType.bodyEmphasized).monospacedDigit()
+                    Spacer()
+                    Text("Pressure \(system.memory.pressure.label.lowercased())")
+                        .font(PulseType.caption).foregroundStyle(.secondary)
+                }
+                MemoryCompositionBar(memory: system.memory)
+            }
+            .accessibilityElement(children: .combine)
+
+            Text(telemetry(system))
+                .font(PulseType.caption).foregroundStyle(.secondary).monospacedDigit()
+                .lineLimit(1)
+        }
+    }
+
+    private func telemetry(_ system: SystemStats) -> String {
+        var parts = ["↓ \(PulseFormat.rate(system.networkInRate))  ↑ \(PulseFormat.rate(system.networkOutRate))"]
+        if let battery = system.battery {
+            parts.append("Battery \(Int((battery.level * 100).rounded()))%\(battery.isCharging ? " charging" : "")")
+        }
+        parts.append("Thermal \(system.thermal.label.lowercased())")
+        return parts.joined(separator: "  ·  ")
+    }
+
+    private var footer: some View {
+        HStack(spacing: PulseSpacing.small) {
+            Button("Open Oriv Pulse") { model.openMainWindow() }
+                .buttonStyle(.borderedProminent)
+                .tint(PulseColor.brand)
+                .keyboardShortcut(.defaultAction)
+            Spacer()
+            Button("Settings", systemImage: "gearshape") {
+                NSApp.activate()
+                openSettings()
+            }
+            .labelStyle(.iconOnly)
+            .help("Settings")
+            Menu {
+                Button("Settings…") {
+                    NSApp.activate()
+                    openSettings()
+                }
+                Divider()
+                Button("Quit Oriv Pulse") { model.quitPulse() }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("More")
+        }
+        .buttonStyle(.bordered)
+    }
+}
+
+/// The top apps. While the pointer is over the list its order is frozen, so a reshuffle can't
+/// put a different app under the cursor; values keep updating.
+private struct MenuBarAppList: View {
+    @Environment(PulseModel.self) private var model
+    let metric: RankMetric
+    @State private var frozenOrder: [String]?
+
+    var body: some View {
+        let apps = model.snapshot.apps
+        let shown: [AppSample] = if let frozenOrder {
+            frozenOrder.compactMap { key in apps.first { $0.key == key } }
+        } else {
+            metric.top(apps, limit: 5)
+        }
+        VStack(spacing: PulseSpacing.xxs) {
+            ForEach(shown) { app in
+                MenuBarAppRow(app: app, metric: metric)
+            }
+        }
+        .onHover { inside in frozenOrder = inside ? shown.map(\.key) : nil }
+        .onChange(of: metric) { frozenOrder = nil }
     }
 }
 
 private struct MenuBarAppRow: View {
     @Environment(PulseModel.self) private var model
     @State private var hovering = false
+    @State private var confirming = false
     let app: AppSample
+    let metric: RankMetric
 
     var body: some View {
         HStack(spacing: PulseSpacing.small) {
             AppIconView(bundlePath: app.bundlePath, kind: app.kind, size: 18)
             Text(app.name).font(PulseType.body).lineLimit(1)
-            Spacer()
-            Text(PulseFormat.percent(app.cpuPercent)).font(PulseType.metricInline).frame(width: 46, alignment: .trailing)
-            Text(PulseFormat.bytes(app.memoryBytes)).font(PulseType.metricInline).foregroundStyle(.secondary)
-                .frame(width: 64, alignment: .trailing)
-            Button {
-                // Graceful quit only: the app can still ask to save. Force Quit lives in the main window.
-                let outcome = ProcessActions.quit(app: app, processes: model.processes(of: app), force: false)
-                model.show(Toast(message: outcome.message, isError: !outcome.succeeded))
-            } label: {
-                Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical)
+            Spacer(minLength: PulseSpacing.small)
+            if confirming {
+                Button("Quit") { quit() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(StatusLevel.critical.color)
+                    .controlSize(.small)
+                    .help("Click again to quit \(app.name)")
+                Button("Cancel", systemImage: "xmark") { confirming = false }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .controlSize(.small)
+            } else {
+                Text(metric.format(app)).font(PulseType.metricInline).frame(width: 60, alignment: .trailing)
+                Text(metric == .memory ? PulseFormat.percent(app.cpuPercent) : PulseFormat.bytes(app.memoryBytes))
+                    .font(PulseType.metricInline).foregroundStyle(.secondary)
+                    .frame(width: 60, alignment: .trailing)
+                Button {
+                    confirming = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical)
+                }
+                .buttonStyle(.borderless)
+                .disabled(!app.isControllable)
+                .opacity(hovering && app.isControllable ? 1 : 0)
+                .help("Quit \(app.name)")
+                .accessibilityHidden(true)
             }
-            .buttonStyle(.borderless)
-            .disabled(!app.isControllable)
-            .opacity(hovering && app.isControllable ? 1 : 0)
-            .help("Quit \(app.name)")
-            .accessibilityLabel("Quit \(app.name)")
         }
-        .padding(.vertical, PulseSpacing.xxs)
+        .padding(.vertical, PulseSpacing.xxs + 1)
         .padding(.horizontal, PulseSpacing.xs)
-        .background(hovering ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: PulseRadius.badge))
+        .background(hovering ? Color.primary.opacity(0.06) : .clear,
+                    in: RoundedRectangle(cornerRadius: PulseRadius.badge, style: .continuous))
+        .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .onTapGesture { if !confirming { model.showApp(app.key) } }
+        .task(id: confirming) {
+            // The confirmation expires after a few seconds.
+            guard confirming else { return }
+            try? await Task.sleep(for: .seconds(4))
+            confirming = false
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue("\(metric.title) \(metric.format(app))")
+        .accessibilityHint("Opens the app in Oriv Pulse")
+        .accessibilityAction { model.showApp(app.key) }
+        .accessibilityAction(named: "Quit") { if app.isControllable { model.requestQuit(.app(app)) } }
+    }
+
+    private func quit() {
+        confirming = false
+        // Graceful quit only: the app can still ask to save. Force Quit lives in the main window.
+        let outcome = ProcessActions.quit(app: app, processes: model.processes(of: app), force: false)
+        model.show(Toast(message: outcome.message, isError: !outcome.succeeded))
     }
 }

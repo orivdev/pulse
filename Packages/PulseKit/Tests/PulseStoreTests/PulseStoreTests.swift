@@ -156,6 +156,27 @@ private func makeSnapshot(at date: Date, interval: TimeInterval = 5, apps: [AppS
         #expect(try await store.topApps(range).first?.name == "Notes")
     }
 
+    @Test func mergesPathKeyedHistoryIntoBundleIDs() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "pulse-merge-\(UUID().uuidString).sqlite")
+        _ = try PulseStore(url: url)
+        // Simulate an early build's rows: the same app under its bundle path and its bundle ID.
+        let raw = try SQLiteConnection(path: url.path)
+        try raw.execute("""
+        DELETE FROM meta WHERE key = 'keys_by_bundle_id';
+        INSERT INTO apps VALUES ('/Applications/Orb.app', 'Orb', 'dev.orb', '/Applications/Orb.app', 'app', 0);
+        INSERT INTO apps VALUES ('dev.orb', 'Orb', 'dev.orb', '/Applications/Orb.app', 'app', 0);
+        INSERT INTO app_minutes VALUES (1800000000, '/Applications/Orb.app', 10, 20, 6, 1e9, 1e9, 0, 0, 0, 1, 12);
+        INSERT INTO app_minutes VALUES (1800000060, '/Applications/Orb.app', 10, 20, 6, 1e9, 1e9, 0, 0, 0, 1, 12);
+        INSERT INTO app_minutes VALUES (1800000060, 'dev.orb', 30, 40, 18, 1e9, 1e9, 0, 0, 0, 1, 12);
+        """)
+        let store = try PulseStore(url: url)
+        let range = DateInterval(start: Date(timeIntervalSince1970: 1_800_000_000 - 60), duration: 600)
+        let top = try await store.topApps(range)
+        #expect(top.map(\.appKey) == ["dev.orb"])
+        #expect(top.first?.activeMinutes == 2) // the clashing minute keeps the bundle-ID row
+        #expect(abs((top.first?.cpuSeconds ?? 0) - 24) < 0.001)
+    }
+
     @Test func eventsAndDeleteAll() async throws {
         let store = try temporaryStore()
         try await store.addEvent(kind: "cpu", appKey: "a", title: "Hot", message: "A is hot")

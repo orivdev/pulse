@@ -14,7 +14,7 @@ final class IconCache {
     /// app, so each icon is rendered once at 2× the shown size for the current appearance.
     func icon(forBundle path: String?, size: CGFloat, isDark: Bool) -> NSImage? {
         guard let path else { return nil }
-        let points = size <= 20 ? 20 : size <= 32 ? 32 : 64
+        let points = size <= 20 ? 20 : size <= 32 ? 32 : size <= 64 ? 64 : 128
         let appearance = NSAppearance(named: isDark ? .darkAqua : .aqua) ?? NSApp.effectiveAppearance
         let key = "\(points)|\(isDark ? "d" : "l")|\(path)"
         if let cached = icons[key] { return cached }

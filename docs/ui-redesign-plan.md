@@ -1,6 +1,6 @@
 # Oriv Pulse — UI/UX Critique & Redesign Plan
 
-**Status:** Design proposal (v1.1 → v2 foundation)  
+**Status:** P0 and most of P1 implemented on the `redesign` branch (see the implementation note at the end). P2 is open.  
 **Target platform:** macOS 26+ (Tahoe, Liquid Glass)  
 **Core engineering constraint:** Pulse is a performance monitor; every visual decision must keep idle CPU near ~0.5%, active-window CPU ≤ 1.5–2%, and memory lean (no continuous idle timelines, no stacked glass, minimal per-tick view invalidation, native system controls first).
 
@@ -453,3 +453,14 @@ To honor Pulse’s core promise (lowest possible CPU, GPU, and energy footprint)
 3. **Overview’s 4th vital tile (Energy vs. Network vs. Disk):** Right now Overview shows CPU, Memory, Network, and Disk, omitting Energy. Should we make the 4 hero tiles **CPU, Memory, Energy/Battery, and Storage** (moving live Network `↓ / ↑` into the `This Mac` card and Menu Bar), or keep **Network** as a hero tile and show **Energy** inside `This Mac`? *Recommendation: Put Energy/Battery in the 4-tile hero row on laptops (since Energy is a core Pulse pillar) and show Network in `This Mac` + Menu Bar.*
 4. **One-click Quit safety in the Menu Bar:** Currently clicking Quit in `MenuBarPanel` sends a graceful quit immediately without confirmation, while the main window always shows a `Quit / Force Quit / Cancel` alert. Should Menu Bar stay instant graceful quit (with an Undo/Toast notice) or require a two-step inline confirmation (`Quit` → `Confirm?`) to prevent misclicks on a moving top-5 list? *Recommendation: Two-step inline click or freeze row ordering while hovered (`@State` snapshot lock during hover) so a sudden CPU reorder never makes you quit the wrong app!*
 5. **Oriv Family surface warmth:** `Assets/Brand/README.md` notes that Oriv Browser and Oriv Pulse share warm porcelain (`#FFF7ED`) alongside teal/plum. Should Pulse stay strictly system neutral gray/white on content surfaces (maximum macOS HIG neutrality), or adopt a whisper-subtle porcelain/teal tint on onboarding and empty states? *Recommendation: Stay strict system neutral on data surfaces for maximum legibility, and reserve subtle teal + porcelain accents for Onboarding, Brand icons, and primary CTAs.*
+
+
+---
+
+## Implementation note (2026-11-30)
+
+Implemented with the product owner's go-ahead, using the recommended answers to the open questions (four sections; Apps defaults to open apps; Overview tiles CPU, Memory, Energy, Storage; two-click Quit in the menu bar).
+
+- Done: P0.1 (teal primary buttons, no glass-on-glass in the menu bar panel), P0.2, P0.3, P0.4, P0.5, P1.1 to P1.6, the dark-mode snapshot fix from P2.5.
+- Not done: memoised table rows (P0.6). Measuring showed sorting isn't the cost; the default Apps filter cut Activity ▸ Apps from about 2% to 0.8% CPU instead. Also not done: `TableColumnCustomization` for Processes, vectorised `LinePlot` charts (P2.1), the stacked menu bar label (P2.2), keyboard power features (P2.3), and the AppKit status item.
+- Corrections to the critique: the accent colour was already set globally in the asset catalog. The "disabled-looking" prominent buttons are how macOS draws them in an inactive window, which is how the snapshots are captured.

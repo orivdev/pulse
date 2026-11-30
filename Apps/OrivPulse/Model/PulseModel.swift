@@ -5,29 +5,34 @@ import PulseStore
 import SwiftUI
 
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case overview, apps, processes, history, optimise
+    case overview, activity, history, insights
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .overview: "Overview"
-        case .apps: "Apps"
-        case .processes: "Processes"
+        case .activity: "Activity"
         case .history: "History"
-        case .optimise: "Optimise"
+        case .insights: "Insights"
         }
     }
 
     var symbol: String {
         switch self {
         case .overview: "gauge.with.dots.needle.33percent"
-        case .apps: "square.grid.2x2"
-        case .processes: "list.bullet.rectangle"
+        case .activity: "square.grid.2x2"
         case .history: "clock.arrow.circlepath"
-        case .optimise: "wand.and.sparkles.inverse"
+        case .insights: "stethoscope"
         }
     }
+}
+
+/// Activity shows apps (helpers grouped under their app) or every process.
+enum ActivityMode: String, CaseIterable, Identifiable {
+    case apps, processes
+    var id: String { rawValue }
+    var title: String { self == .apps ? "Apps" : "Processes" }
 }
 
 /// One point of the live (in-memory) system history used by sparklines.
@@ -37,6 +42,8 @@ struct LivePoint: Identifiable, Hashable {
     let cpu: Double
     let memoryFraction: Double
     let networkIn: Double
+    /// Estimated power of all readable apps, in watts.
+    let energy: Double
 }
 
 /// The two numbers in the menu bar, compared at display precision to avoid needless redraws.
@@ -100,8 +107,15 @@ final class PulseModel {
     private(set) var storeError: String?
     var toast: Toast?
     var section: SidebarItem? = .overview
-    /// Selected app in the Apps screen; kept here so it survives switching sections.
+    var activityMode: ActivityMode = .apps
+    /// Activity ▸ Apps filter. Defaults to real apps, the view people want most of the time.
+    var appFilter: KindFilter = .apps
+    /// Activity ▸ Processes search text; set when jumping from an app to its processes.
+    var processSearch = ""
+    /// Selected app in Activity ▸ Apps; kept here so it survives switching sections.
     var selectedAppKey: String?
+    /// True while a floating action bar sits at the bottom of the window, so toasts appear above it.
+    var hasFloatingBar = false
     var quitTarget: QuitTarget?
 
     @ObservationIgnored let store: PulseStore?
@@ -114,6 +128,8 @@ final class PulseModel {
     /// The sleep between ticks; cancelling it runs the next tick right away.
     @ObservationIgnored private var pause: Task<Void, Never>?
     @ObservationIgnored private var lastFullScan: ContinuousClock.Instant?
+    /// Total app energy from the latest full scan; light readings reuse it.
+    @ObservationIgnored private var lastEnergy = 0.0
     @ObservationIgnored private var lastScanWasForDisplay = false
     /// Finished minutes not yet written. Written in batches while no Pulse UI is visible.
     @ObservationIgnored private var pendingMinutes: [MinuteRecord] = []
@@ -133,9 +149,13 @@ final class PulseModel {
     init() {
         // `--section apps` opens on a given screen (handy for scripted screenshots and support).
         let arguments = ProcessInfo.processInfo.arguments
-        if let index = arguments.firstIndex(of: "--section"), index + 1 < arguments.count,
-           let item = SidebarItem(rawValue: arguments[index + 1]) {
-            section = item
+        if let index = arguments.firstIndex(of: "--section"), index + 1 < arguments.count {
+            switch arguments[index + 1] {
+            case "apps": section = .activity; activityMode = .apps
+            case "processes": section = .activity; activityMode = .processes
+            case "optimise": section = .insights
+            case let name: section = SidebarItem(rawValue: name) ?? .overview
+            }
         }
         do {
             store = try PulseStore(url: PulseStore.defaultURL())
@@ -247,6 +267,7 @@ final class PulseModel {
         latest = snapshot
         updateMenuBar(cpu: snapshot.system.cpu.total, memoryFraction: snapshot.system.memory.usedFraction)
         if !snapshot.isBaseline {
+            lastEnergy = snapshot.apps.reduce(0) { $0 + $1.energyRate }
             appendLive(date: snapshot.date, system: snapshot.system)
             appendAppLive(snapshot)
         }
@@ -317,7 +338,7 @@ final class PulseModel {
 
     private func appendLive(date: Date, system: SystemStats) {
         live.append(LivePoint(date: date, cpu: system.cpu.total, memoryFraction: system.memory.usedFraction,
-                              networkIn: system.networkInRate))
+                              networkIn: system.networkInRate, energy: lastEnergy))
         let cutoff = date.addingTimeInterval(-Self.liveWindow)
         if let first = live.firstIndex(where: { $0.date >= cutoff }), first > 0 { live.removeFirst(first) }
     }
@@ -397,8 +418,23 @@ final class PulseModel {
         case NotificationManager.actionMute:
             if let appKey { mute(appKey: appKey) }
         default:
-            openMainWindow(section: appKey == nil ? .optimise : .apps)
+            if let appKey { showApp(appKey) } else { openMainWindow(section: .insights) }
         }
+    }
+
+    /// Opens Activity ▸ Apps with this app selected in the inspector.
+    func showApp(_ key: String) {
+        activityMode = .apps
+        selectedAppKey = key
+        if let app = app(forKey: key), !appFilter.includes(app.kind) { appFilter = .all }
+        openMainWindow(section: .activity)
+    }
+
+    /// Opens Activity ▸ Processes filtered to one app's processes.
+    func showProcesses(of app: AppSample) {
+        activityMode = .processes
+        processSearch = app.name
+        openMainWindow(section: .activity)
     }
 
     /// Quits Pulse. macOS refuses to quit while a sheet is open (such as first-run onboarding), so any

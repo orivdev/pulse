@@ -81,22 +81,20 @@ public struct SectionHeader<Trailing: View>: View {
     }
 }
 
-/// A live number that animates between values without shifting layout.
+/// A large live number. It isn't animated: live values change every few seconds, and each
+/// change should cost one frame.
 public struct MetricValue: View {
     let text: String
-    let value: Double
     let font: Font
 
-    public init(_ text: String, value: Double, font: Font = PulseType.metricLarge) {
+    public init(_ text: String, font: Font = PulseType.metricLarge) {
         self.text = text
-        self.value = value
         self.font = font
     }
 
     public var body: some View {
         Text(text)
             .font(font)
-            .contentTransition(.numericText(value: value))
             .lineLimit(1)
     }
 }
@@ -128,10 +126,12 @@ public struct StatusBadge: View {
 public struct UsageBar: View {
     let fraction: Double
     let color: Color
+    let height: CGFloat
 
-    public init(fraction: Double, color: Color) {
+    public init(fraction: Double, color: Color, height: CGFloat = 4) {
         self.fraction = fraction
         self.color = color
+        self.height = height
     }
 
     // No GeometryReader: this appears in every table row, so it must lay out in one pass.
@@ -145,7 +145,7 @@ public struct UsageBar: View {
                     .scaleEffect(x: clamped > 0 ? max(clamped, 0.02) : 0, y: 1, anchor: .leading)
             }
             .clipShape(Capsule())
-            .frame(height: 4)
+            .frame(height: height)
             .accessibilityHidden(true)
     }
 }
@@ -192,10 +192,17 @@ public struct Sparkline: View {
     let color: Color
     let maximum: Double?
 
+    /// - Parameter maximum: the top of the scale. Defaults to the largest value.
     public init(values: [Double], color: Color, maximum: Double? = nil) {
         self.values = values
         self.color = color
         self.maximum = maximum
+    }
+
+    /// A scale that keeps low values readable: at least `floor`, with headroom above the peak,
+    /// never above `ceiling` (for example 30...100 for CPU percent).
+    public static func scale(for values: [Double], floor: Double, ceiling: Double) -> Double {
+        min(max(floor, (values.max() ?? 0) * 1.25), ceiling)
     }
 
     // Drawn as two shapes rather than a Swift Charts chart: sparklines update on every sample in
@@ -242,25 +249,22 @@ struct SparklineShape: Shape {
     }
 }
 
-/// The overview tile: metric name, big value, status, detail, optional sparkline.
-public struct MetricTile: View {
+/// The overview tile: metric name, big value, detail, and a footer visual (sparkline or bar).
+/// A status badge appears only when the metric is not normal, so a healthy Mac looks calm.
+public struct MetricTile<Footer: View>: View {
     let kind: MetricKind
     let value: String
-    let numericValue: Double
     let detail: String
     let status: StatusLevel?
-    let series: [Double]
-    let seriesMaximum: Double?
+    let footer: Footer
 
-    public init(kind: MetricKind, value: String, numericValue: Double, detail: String,
-                status: StatusLevel? = nil, series: [Double] = [], seriesMaximum: Double? = nil) {
+    public init(kind: MetricKind, value: String, detail: String, status: StatusLevel? = nil,
+                @ViewBuilder footer: () -> Footer) {
         self.kind = kind
         self.value = value
-        self.numericValue = numericValue
         self.detail = detail
         self.status = status
-        self.series = series
-        self.seriesMaximum = seriesMaximum
+        self.footer = footer()
     }
 
     public var body: some View {
@@ -272,20 +276,17 @@ public struct MetricTile: View {
                         .font(PulseType.detail.weight(.semibold))
                     Text(kind.title).font(PulseType.sectionLabel).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    if let status { StatusBadge(status) }
+                    if let status, status != .normal { StatusBadge(status) }
                 }
-                MetricValue(value, value: numericValue)
+                MetricValue(value)
                 Text(detail)
                     .font(PulseType.detail)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                if !series.isEmpty {
-                    Sparkline(values: series, color: kind.color, maximum: seriesMaximum)
-                        .frame(height: 28)
-                } else {
-                    Spacer(minLength: 28)
-                }
+                footer
+                    .frame(height: PulseLayout.tileFooterHeight, alignment: .bottom)
+                    .frame(maxWidth: .infinity)
             }
         }
         .help(kind.explanation)
@@ -293,6 +294,16 @@ public struct MetricTile: View {
         .accessibilityLabel(kind.title)
         .accessibilityValue("\(value). \(detail)\(status.map { ". Status \($0.label)" } ?? "")")
         .accessibilityHint(kind.explanation)
+    }
+}
+
+extension MetricTile where Footer == Sparkline {
+    /// A tile with a sparkline footer.
+    public init(kind: MetricKind, value: String, detail: String, status: StatusLevel? = nil,
+                series: [Double], seriesMaximum: Double? = nil) {
+        self.init(kind: kind, value: value, detail: detail, status: status) {
+            Sparkline(values: series, color: kind.color, maximum: seriesMaximum)
+        }
     }
 }
 
@@ -312,36 +323,53 @@ public struct TimelinePoint: Identifiable, Hashable, Sendable {
 }
 
 /// History chart with honest gaps (sleep, Pulse not running) and hover/click selection.
+///
+/// Segments and gaps are worked out once when the chart is created, not on every hover frame.
+/// Unrecorded stretches are shaded so "no data" never looks like "zero".
 public struct TimelineChart: View {
-    let points: [TimelinePoint]
     let kind: MetricKind
     let domain: ClosedRange<Date>
-    let yMaximum: Double?
+    let yMaximum: Double
     let format: (Double) -> String
     @Binding var selection: Date?
+    private let segmented: [(index: Int, point: TimelinePoint)]
+    private let gaps: [ClosedRange<Date>]
+    private let points: [TimelinePoint]
 
     public init(points: [TimelinePoint], kind: MetricKind, domain: ClosedRange<Date>, yMaximum: Double? = nil,
                 selection: Binding<Date?> = .constant(nil), format: @escaping (Double) -> String) {
         self.points = points
         self.kind = kind
         self.domain = domain
-        self.yMaximum = yMaximum
         self.format = format
+        self.yMaximum = max(yMaximum ?? (points.map(\.value).max() ?? 1) * 1.15, 0.0001)
         _selection = selection
+        (segmented, gaps) = Self.analyse(points, domain: domain)
     }
 
-    /// Splits points into segments wherever consecutive samples are further apart than expected.
-    private var segments: [(index: Int, point: TimelinePoint)] {
-        guard points.count > 1 else { return points.map { (0, $0) } }
-        let steps = zip(points, points.dropFirst()).map { $1.date.timeIntervalSince($0.date) }.sorted()
-        let typical = steps[steps.count / 2]
+    /// Splits points wherever consecutive samples are much further apart than usual, and lists the
+    /// unrecorded stretches (including before the first and after the last sample).
+    static func analyse(_ points: [TimelinePoint], domain: ClosedRange<Date>)
+        -> ([(index: Int, point: TimelinePoint)], [ClosedRange<Date>]) {
+        guard let first = points.first, let last = points.last else { return ([], [domain]) }
+        var typical: TimeInterval = 60
+        if points.count > 1 {
+            let steps = zip(points, points.dropFirst()).map { $1.date.timeIntervalSince($0.date) }.sorted()
+            typical = max(steps[steps.count / 2], 1)
+        }
         var segment = 0
-        var result: [(Int, TimelinePoint)] = [(0, points[0])]
+        var result: [(index: Int, point: TimelinePoint)] = [(0, first)]
+        var gaps: [ClosedRange<Date>] = []
+        if first.date.timeIntervalSince(domain.lowerBound) > typical * 3 { gaps.append(domain.lowerBound...first.date) }
         for (previous, point) in zip(points, points.dropFirst()) {
-            if point.date.timeIntervalSince(previous.date) > typical * 3 { segment += 1 }
+            if point.date.timeIntervalSince(previous.date) > typical * 3 {
+                segment += 1
+                gaps.append(previous.date...point.date)
+            }
             result.append((segment, point))
         }
-        return result
+        if domain.upperBound.timeIntervalSince(last.date) > typical * 3 { gaps.append(last.date...domain.upperBound) }
+        return (result, gaps)
     }
 
     private var selectedPoint: TimelinePoint? {
@@ -350,9 +378,13 @@ public struct TimelineChart: View {
     }
 
     public var body: some View {
-        let data = segments
         Chart {
-            ForEach(data, id: \.point.date) { item in
+            ForEach(Array(gaps.enumerated()), id: \.offset) { _, gap in
+                RectangleMark(xStart: .value("From", gap.lowerBound), xEnd: .value("To", gap.upperBound),
+                              yStart: .value("Bottom", 0), yEnd: .value("Top", yMaximum))
+                    .foregroundStyle(.quaternary.opacity(0.35))
+            }
+            ForEach(segmented, id: \.point.date) { item in
                 AreaMark(x: .value("Time", item.point.date), y: .value(kind.title, item.point.value),
                          series: .value("Segment", item.index))
                     .foregroundStyle(LinearGradient(colors: [kind.color.opacity(0.25), kind.color.opacity(0.02)],
@@ -386,7 +418,26 @@ public struct TimelineChart: View {
             }
         }
         .chartXScale(domain: domain)
-        .chartYScale(domain: 0...max(yMaximum ?? (points.map { $0.value }.max() ?? 1) * 1.15, 0.0001))
+        .chartXAxis {
+            // Times only (no dates) so labels never truncate; long ranges show hours.
+            let span = domain.upperBound.timeIntervalSince(domain.lowerBound)
+            AxisMarks(values: .automatic(desiredCount: span > 3 * 86_400 ? 5 : 4)) { value in
+                AxisGridLine()
+                AxisTick()
+                // A label right at the trailing edge has no room and would be cut off.
+                let nearEnd = value.as(Date.self).map { domain.upperBound.timeIntervalSince($0) < span * 0.07 } ?? false
+                if nearEnd {
+                    AxisValueLabel("")
+                } else if span > 3 * 86_400 {
+                    AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                } else if span > 6 * 3600 {
+                    AxisValueLabel(format: .dateTime.hour())
+                } else {
+                    AxisValueLabel(format: .dateTime.hour().minute())
+                }
+            }
+        }
+        .chartYScale(domain: 0...yMaximum)
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                 AxisGridLine()

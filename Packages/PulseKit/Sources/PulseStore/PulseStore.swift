@@ -118,6 +118,34 @@ public actor PulseStore {
             app_key TEXT, title TEXT NOT NULL, message TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS events_by_time ON events (ts);
         """)
+        try Self.mergeAppKeysIntoBundleIDs(db)
+    }
+
+    /// Early builds keyed apps by bundle path; apps are now keyed by bundle ID so history survives
+    /// moving or updating an app. Folds any path-keyed rows into their bundle ID once.
+    private static func mergeAppKeysIntoBundleIDs(_ db: SQLiteConnection) throws {
+        let done = try db.prepare("SELECT value FROM meta WHERE key = 'keys_by_bundle_id'").query { $0.text(0) }.first ?? nil
+        guard done == nil else { return }
+        try db.transaction {
+            let stale = "SELECT app_key FROM apps WHERE bundle_id IS NOT NULL AND bundle_id != app_key"
+            for table in ["app_minutes", "app_hours"] {
+                // Where both keys have a row for the same time, keep the bundle-ID row.
+                try db.execute("""
+                UPDATE OR IGNORE \(table) SET app_key = (SELECT bundle_id FROM apps WHERE apps.app_key = \(table).app_key)
+                WHERE app_key IN (\(stale));
+                DELETE FROM \(table) WHERE app_key IN (\(stale));
+                """)
+            }
+            try db.execute("""
+            UPDATE events SET app_key = (SELECT bundle_id FROM apps WHERE apps.app_key = events.app_key)
+            WHERE app_key IN (\(stale));
+            INSERT OR IGNORE INTO apps (app_key, name, bundle_id, bundle_path, kind, last_seen)
+            SELECT bundle_id, name, bundle_id, bundle_path, kind, last_seen FROM apps
+            WHERE bundle_id IS NOT NULL AND bundle_id != app_key;
+            DELETE FROM apps WHERE bundle_id IS NOT NULL AND bundle_id != app_key;
+            INSERT OR REPLACE INTO meta (key, value) VALUES ('keys_by_bundle_id', '1');
+            """)
+        }
     }
 
     // MARK: Writing

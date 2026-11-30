@@ -4,12 +4,12 @@ import PulseStore
 import SwiftUI
 
 enum KindFilter: String, CaseIterable, Identifiable {
-    case all, apps, background, system
+    case apps, background, system, all
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .all: "All"
-        case .apps: "Apps"
+        case .all: "Everything"
+        case .apps: "Open Apps"
         case .background: "Background"
         case .system: "System"
         }
@@ -25,17 +25,17 @@ enum KindFilter: String, CaseIterable, Identifiable {
     }
 }
 
-/// Every app with its helpers grouped together, sortable, with an inspector.
+/// Activity ▸ Apps: every app with its helpers grouped together, sortable, with an inspector.
 struct AppsView: View {
     @Environment(PulseModel.self) private var model
     @State private var search = ""
-    @State private var filter: KindFilter = .all
     @State private var showInspector = true
     @State private var sortOrder = [KeyPathComparator(\AppSample.cpuPercent, order: .reverse)]
+    @AppStorage("appsColumns") private var columns = StoredColumns<AppSample>()
 
     private var rows: [AppSample] {
         model.snapshot.apps
-            .filter { filter.includes($0.kind) }
+            .filter { model.appFilter.includes($0.kind) }
             .filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || ($0.bundleID ?? "").localizedCaseInsensitiveContains(search) }
             .sorted(using: sortOrder) { $0.name != $1.name ? $0.name < $1.name : $0.key < $1.key }
     }
@@ -44,11 +44,15 @@ struct AppsView: View {
         @Bindable var model = model
         let rows = rows
         let selection = model.selectedAppKey
-        Table(rows, selection: $model.selectedAppKey, sortOrder: $sortOrder) {
+        Table(rows, selection: $model.selectedAppKey, sortOrder: $sortOrder, columnCustomization: $columns.value) {
             TableColumn("Name", value: \.name) { app in
                 HStack(spacing: PulseSpacing.small) {
                     AppIconView(bundlePath: app.bundlePath, kind: app.kind)
                     Text(app.name).lineLimit(1)
+                    if app.processCount > 1 {
+                        Text(verbatim: "\(app.processCount)").font(PulseType.badge).foregroundStyle(.tertiary)
+                            .help("\(app.processCount) processes")
+                    }
                     RestrictionBadge(restriction: app.restriction)
                     if model.settings.alertRules.mutedAppKeys.contains(app.key) {
                         Image(systemName: "bell.slash").font(PulseType.badge).foregroundStyle(.tertiary)
@@ -57,66 +61,72 @@ struct AppsView: View {
                 }
             }
             .width(min: 180, ideal: 260)
+            .customizationID("name")
+            .disabledCustomizationBehavior(.visibility)
             TableColumn("CPU", value: \.cpuPercent) { app in
                 HStack(spacing: PulseSpacing.small) {
-                    UsageBar(fraction: app.cpuPercent / 100, color: MetricKind.cpu.color).frame(width: 36)
+                    UsageBar(fraction: app.cpuPercent / 100, color: MetricKind.cpu.color).frame(width: 32)
                     Text(PulseFormat.percent(app.cpuPercent)).monospacedDigit()
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-            .width(min: 90, ideal: 110)
+            .width(min: 90, ideal: 104)
+            .customizationID("cpu")
             TableColumn("Memory", value: \.memoryBytes) { app in
-                Text(app.isAccessible || app.memoryBytes > 0 ? PulseFormat.bytes(app.memoryBytes) : "—")
-                    .monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+                QuietValue(app.isAccessible || app.memoryBytes > 0 ? PulseFormat.bytes(app.memoryBytes) : nil)
             }
-            .width(min: 80, ideal: 96)
+            .width(min: 76, ideal: 90)
+            .customizationID("memory")
             TableColumn("Energy", value: \.energyRate) { app in
-                Text(PulseFormat.power(app.energyRate)).monospacedDigit().foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                QuietValue(app.energyRate >= 0.001 ? PulseFormat.power(app.energyRate) : nil, secondary: true)
             }
-            .width(min: 64, ideal: 76)
+            .width(min: 60, ideal: 72)
+            .customizationID("energy")
             TableColumn("Processes", value: \.processCount) { app in
-                Text("\(app.processCount)").monospacedDigit().foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                QuietValue("\(app.processCount)", secondary: true)
             }
-            .width(min: 64, ideal: 76)
+            .width(min: 64, ideal: 72)
+            .customizationID("processes")
             TableColumn("Threads", value: \.threadCount) { app in
-                Text("\(app.threadCount)").monospacedDigit().foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                QuietValue(app.threadCount > 0 ? "\(app.threadCount)" : nil, secondary: true)
             }
             .width(min: 56, ideal: 64)
+            .customizationID("threads")
+            .defaultVisibility(.hidden)
             TableColumn("Disk", value: \.diskTotalRate) { app in
-                Text(PulseFormat.rate(app.diskTotalRate)).monospacedDigit().foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                QuietValue(app.diskTotalRate >= 1 ? PulseFormat.rate(app.diskTotalRate) : nil, secondary: true)
             }
             .width(min: 72, ideal: 88)
+            .customizationID("disk")
+            .defaultVisibility(.hidden)
             TableColumn("Type", value: \.kind.label) { app in
                 Text(app.kind.label).foregroundStyle(.secondary)
             }
             .width(min: 70, ideal: 84)
+            .customizationID("type")
+            .defaultVisibility(.hidden)
         }
         .contextMenu(forSelectionType: String.self) { keys in
             if let key = keys.first, let app = model.app(forKey: key) { AppContextMenu(model: model, app: app) }
         } primaryAction: { keys in
             if keys.first != nil { showInspector = true }
         }
+        .onDeleteCommand {
+            if let key = selection, let app = model.app(forKey: key), app.isControllable { model.requestQuit(.app(app)) }
+        }
         .searchable(text: $search, placement: .toolbar, prompt: "Search apps")
-        .navigationTitle("Apps")
-        .navigationSubtitle("\(rows.count) running")
+        .navigationTitle("Activity")
+        .navigationSubtitle("\(rows.count) \(model.appFilter == .apps ? "apps open" : "running")")
         .toolbar {
+            ToolbarItem { ActivityModePicker() }
+            ToolbarSpacer(.fixed)
             ToolbarItem {
-                Picker("Show", selection: $filter) {
+                Picker("Show", selection: $model.appFilter) {
                     ForEach(KindFilter.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented)
-                .help("Filter by type")
-            }
-            ToolbarItem {
-                Button("Quit", systemImage: "xmark.circle") {
-                    if let key = selection, let app = model.app(forKey: key) { model.requestQuit(.app(app)) }
-                }
-                .disabled(selection.flatMap(model.app(forKey:))?.isControllable != true)
-                .help("Quit the selected app")
+                .pickerStyle(.menu)
+                .fixedSize()
+                .help("Choose which kinds of app to show")
             }
             ToolbarItem {
                 Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
@@ -138,16 +148,60 @@ struct AppsView: View {
     }
 }
 
+/// A right-aligned table value; missing or negligible readings show as a quiet dash so real
+/// readings stand out.
+struct QuietValue: View {
+    let text: String?
+    var secondary = false
+
+    init(_ text: String?, secondary: Bool = false) {
+        self.text = text
+        self.secondary = secondary
+    }
+
+    var body: some View {
+        Text(text ?? "—")
+            .monospacedDigit()
+            .foregroundStyle(text == nil ? .tertiary : secondary ? .secondary : .primary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// Table column choices, saved in UserDefaults.
+struct StoredColumns<Row: Identifiable>: RawRepresentable {
+    var value = TableColumnCustomization<Row>()
+
+    init() {}
+
+    init?(rawValue: String) {
+        guard let data = rawValue.data(using: .utf8),
+              let decoded = try? JSONDecoder().decode(TableColumnCustomization<Row>.self, from: data) else { return nil }
+        value = decoded
+    }
+
+    var rawValue: String {
+        (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+}
+
 extension AppSample {
     var diskTotalRate: Double { diskReadRate + diskWriteRate }
 }
 
-/// Detail for one app: live numbers, 24-hour history, its processes and actions.
+/// Inspector for one app: live numbers, actions, history and its processes.
 struct AppDetailView: View {
+    enum Span: String, CaseIterable, Identifiable {
+        case hour, day
+        var id: String { rawValue }
+        var title: String { self == .hour ? "1 Hour" : "24 Hours" }
+        var seconds: TimeInterval { self == .hour ? 3600 : 86_400 }
+    }
+
     @Environment(PulseModel.self) private var model
     let appKey: String
     @State private var history: [AppPoint] = []
     @State private var showMemory = false
+    @State private var span: Span = .hour
     @State private var chartSelection: Date?
 
     var body: some View {
@@ -156,23 +210,17 @@ struct AppDetailView: View {
             VStack(alignment: .leading, spacing: PulseSpacing.large) {
                 if let app {
                     header(app)
+                    actions(app)
                     Grid(horizontalSpacing: PulseSpacing.small, verticalSpacing: PulseSpacing.small) {
                         GridRow {
-                            stat("CPU", PulseFormat.percent(app.cpuPercent), color: MetricKind.cpu.color)
-                            stat("Memory", PulseFormat.bytes(app.memoryBytes), color: MetricKind.memory.color)
+                            stat(.cpu, "CPU", PulseFormat.percent(app.cpuPercent))
+                            stat(.memory, "Memory", PulseFormat.bytes(app.memoryBytes))
                         }
                         GridRow {
-                            stat("CPU time", PulseFormat.cpuTime(app.cpuTime), color: .secondary)
-                            stat("Energy", PulseFormat.power(app.energyRate), color: MetricKind.energy.color)
+                            stat(nil, "CPU time", PulseFormat.cpuTime(app.cpuTime))
+                            stat(.energy, "Energy", app.energyRate >= 0.001 ? PulseFormat.power(app.energyRate) : "—")
                         }
                     }
-                    if let live = model.appLive[app.key], live.count > 2 {
-                        VStack(alignment: .leading, spacing: PulseSpacing.xs) {
-                            Text("CPU · last 15 minutes").font(PulseType.sectionLabel).foregroundStyle(.secondary)
-                            Sparkline(values: live, color: MetricKind.cpu.color).frame(height: 40)
-                        }
-                    }
-                    actions(app)
                 } else {
                     PulseEmptyState("Not Running", symbol: "moon.zzz",
                                     message: "This app has quit. Its recorded history is still available below.")
@@ -187,7 +235,7 @@ struct AppDetailView: View {
             }
             .padding(PulseSpacing.large)
         }
-        .task(id: "\(appKey)-\(model.historyRevision)") { await loadHistory() }
+        .task(id: "\(appKey)-\(model.historyRevision)-\(span.rawValue)") { await loadHistory() }
     }
 
     private func header(_ app: AppSample) -> some View {
@@ -203,11 +251,36 @@ struct AppDetailView: View {
         }
     }
 
-    private func stat(_ title: String, _ value: String, color: Color) -> some View {
+    private func actions(_ app: AppSample) -> some View {
+        let isMuted = model.settings.alertRules.mutedAppKeys.contains(app.key)
+        return HStack(spacing: PulseSpacing.small) {
+            Button("Quit…") { model.requestQuit(.app(app)) }
+                .disabled(!app.isControllable)
+                .help(app.isControllable ? "Quit \(app.name)" : (app.restriction.explanation ?? ""))
+            if let path = app.bundlePath {
+                Button("Show in Finder", systemImage: "folder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                }
+                .labelStyle(.iconOnly)
+                .help("Show in Finder")
+            }
+            Button(isMuted ? "Unmute Alerts" : "Mute Alerts", systemImage: isMuted ? "bell.slash.fill" : "bell") {
+                if isMuted { model.settings.alertRules.mutedAppKeys.remove(app.key) } else { model.mute(appKey: app.key) }
+            }
+            .labelStyle(.iconOnly)
+            .help(isMuted ? "Alerts for this app are muted. Click to unmute." : "Mute alerts for this app")
+            Spacer(minLength: 0)
+        }
+        .controlSize(.regular)
+    }
+
+    private func stat(_ kind: MetricKind?, _ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
-            Text(title).font(PulseType.sectionLabel).foregroundStyle(.secondary)
-            Text(value).font(PulseType.metricMedium).foregroundStyle(color == .secondary ? .primary : color)
-                .contentTransition(.numericText())
+            HStack(spacing: PulseSpacing.xs) {
+                if let kind { Circle().fill(kind.color).frame(width: 6, height: 6) }
+                Text(title).font(PulseType.sectionLabel).foregroundStyle(.secondary)
+            }
+            Text(value).font(PulseType.metricMedium).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(PulseSpacing.medium)
@@ -215,24 +288,10 @@ struct AppDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func actions(_ app: AppSample) -> some View {
-        HStack {
-            Button("Quit…", systemImage: "xmark.circle") { model.requestQuit(.app(app)) }
-                .disabled(!app.isControllable)
-            if let path = app.bundlePath {
-                Button("Show in Finder", systemImage: "folder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
-                }
-            }
-        }
-        .controlSize(.regular)
-        .help(app.restriction.explanation ?? "")
-    }
-
     private var historySection: some View {
         VStack(alignment: .leading, spacing: PulseSpacing.small) {
             HStack {
-                Text("Last 24 hours").font(PulseType.headline)
+                Text("Usage").font(PulseType.headline)
                 Spacer()
                 Picker("Metric", selection: $showMemory) {
                     Text("CPU").tag(false)
@@ -240,6 +299,10 @@ struct AppDetailView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
+            Picker("Range", selection: $span) {
+                ForEach(Span.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
             if history.isEmpty {
                 Text("History appears after Pulse has recorded this app for a minute.")
                     .font(PulseType.detail).foregroundStyle(.secondary)
@@ -249,12 +312,11 @@ struct AppDetailView: View {
                     points: history.map { TimelinePoint(date: $0.date,
                                                         value: showMemory ? $0.memoryAverage / PulseFormat.bytesPerGigabyte : $0.cpuAverage,
                                                         peak: showMemory ? $0.memoryMax / PulseFormat.bytesPerGigabyte : $0.cpuMax) },
-                    kind: showMemory ? .memory : .cpu, domain: now.addingTimeInterval(-86_400)...now,
+                    kind: showMemory ? .memory : .cpu, domain: now.addingTimeInterval(-span.seconds)...now,
                     selection: $chartSelection,
                     format: showMemory ? { PulseFormat.gigabytes($0) } : { PulseFormat.percent($0) })
                     .frame(height: 140)
-                let peak = history.max { $0.cpuMax < $1.cpuMax }
-                if let peak {
+                if let peak = history.max(by: { $0.cpuMax < $1.cpuMax }) {
                     Text("Peak CPU \(PulseFormat.percent(peak.cpuMax)) at \(peak.date.formatted(date: .omitted, time: .shortened)) · Peak memory \(PulseFormat.bytes(history.map(\.memoryMax).max() ?? 0))")
                         .font(PulseType.caption).foregroundStyle(.secondary)
                 }
@@ -264,12 +326,19 @@ struct AppDetailView: View {
 
     private func processList(_ app: AppSample) -> some View {
         VStack(alignment: .leading, spacing: PulseSpacing.small) {
-            Text("Processes (\(app.processCount))").font(PulseType.headline)
+            HStack {
+                Text("Processes (\(app.processCount))").font(PulseType.headline)
+                Spacer()
+                Button("Show in Processes") { model.showProcesses(of: app) }
+                    .buttonStyle(.link)
+                    .font(PulseType.detail)
+            }
             ForEach(model.processes(of: app).prefix(40)) { process in
                 HStack(spacing: PulseSpacing.small) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(process.name).font(PulseType.detail).lineLimit(1).truncationMode(.middle)
-                        Text("PID \(process.pid) · \(process.userName)").font(PulseType.caption).foregroundStyle(.secondary)
+                        Text(verbatim: "PID \(process.pid) · \(process.userName)")
+                            .font(PulseType.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Text(PulseFormat.percent(process.cpuPercent)).font(PulseType.metricInline)
@@ -289,6 +358,6 @@ struct AppDetailView: View {
     private func loadHistory() async {
         guard let store = model.store else { return }
         let now = Date()
-        history = (try? await store.appSeries(appKey: appKey, DateInterval(start: now.addingTimeInterval(-86_400), end: now))) ?? []
+        history = (try? await store.appSeries(appKey: appKey, DateInterval(start: now.addingTimeInterval(-span.seconds), end: now))) ?? []
     }
 }

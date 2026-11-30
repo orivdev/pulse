@@ -12,10 +12,13 @@ struct RootView: View {
         @Bindable var model = model
         NavigationSplitView {
             List(selection: $model.section) {
-                ForEach(SidebarItem.allCases) { item in
-                    Label(item.title, systemImage: item.symbol)
-                        .badge(item == .optimise && !model.attention.isEmpty ? model.attention.count : 0)
-                        .tag(item)
+                // Grouped so other devices can appear as sibling groups later.
+                Section("This Mac") {
+                    ForEach(SidebarItem.allCases) { item in
+                        Label(item.title, systemImage: item.symbol)
+                            .badge(item == .insights && !model.attention.isEmpty ? model.attention.count : 0)
+                            .tag(item)
+                    }
                 }
             }
             .navigationSplitViewColumnWidth(min: 190, ideal: PulseLayout.sidebarWidth, max: 280)
@@ -23,10 +26,9 @@ struct RootView: View {
         } detail: {
             switch model.section ?? .overview {
             case .overview: OverviewView()
-            case .apps: AppsView()
-            case .processes: ProcessesView()
+            case .activity: ActivityView()
             case .history: HistoryView()
-            case .optimise: OptimiseView()
+            case .insights: InsightsView()
             }
         }
         .frame(minWidth: 900, minHeight: 600)
@@ -46,45 +48,56 @@ struct RootView: View {
     }
 }
 
-/// Always-visible live summary at the bottom of the sidebar, plus Pulse's own cost.
+/// Pulse's own cost, always visible and measured the same way as every other app.
 private struct SidebarFooter: View {
     @Environment(PulseModel.self) private var model
 
     var body: some View {
-        let system = model.snapshot.system
-        VStack(alignment: .leading, spacing: PulseSpacing.small) {
-            footerRow(.cpu, value: PulseFormat.percent(system.cpu.total), fraction: system.cpu.total / 100)
-            footerRow(.memory, value: PulseFormat.percent(system.memory.usedFraction * 100),
-                      fraction: system.memory.usedFraction)
-            if let own = model.ownUsage {
-                Text("Pulse uses \(PulseFormat.percent(own.cpuPercent)) CPU · \(PulseFormat.bytes(own.memoryBytes))")
-                    .font(PulseType.caption)
-                    .foregroundStyle(.secondary)
+        if let own = model.ownUsage {
+            Label {
+                Text("Pulse · \(PulseFormat.percent(own.cpuPercent)) CPU · \(PulseFormat.bytes(own.memoryBytes))")
                     .monospacedDigit()
-                    .help("Oriv Pulse's own cost, measured the same way as every other app.")
+            } icon: {
+                Image("MenuBarIcon").foregroundStyle(PulseColor.brand)
             }
+            .font(PulseType.caption)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, PulseSpacing.large)
+            .padding(.vertical, PulseSpacing.medium)
+            .help("Oriv Pulse's own CPU and memory use, measured the same way as every other app.")
         }
-        .padding(.horizontal, PulseSpacing.large)
-        .padding(.vertical, PulseSpacing.medium)
     }
+}
 
-    private func footerRow(_ kind: MetricKind, value: String, fraction: Double) -> some View {
-        VStack(alignment: .leading, spacing: PulseSpacing.xs) {
-            HStack {
-                Text(kind.title).font(PulseType.caption).foregroundStyle(.secondary)
-                Spacer()
-                Text(value).font(PulseType.caption.weight(.medium)).monospacedDigit()
-            }
-            UsageBar(fraction: fraction, color: kind.color)
+/// Activity: apps with their helpers grouped, or every process.
+struct ActivityView: View {
+    @Environment(PulseModel.self) private var model
+
+    var body: some View {
+        switch model.activityMode {
+        case .apps: AppsView()
+        case .processes: ProcessesView()
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(kind.title)
-        .accessibilityValue(value)
+    }
+}
+
+/// The Apps | Processes switch, shared by both Activity toolbars.
+struct ActivityModePicker: View {
+    @Environment(PulseModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Picker("View", selection: $model.activityMode) {
+            ForEach(ActivityMode.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .help("Show apps, or every process")
     }
 }
 
 /// Transient feedback after an action, floating on glass at the bottom of the window.
-private struct ToastView: View {
+struct ToastView: View {
     @Environment(PulseModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -98,7 +111,8 @@ private struct ToastView: View {
                     .padding(.horizontal, PulseSpacing.large)
                     .padding(.vertical, PulseSpacing.small + 2)
                     .pulseGlass(in: Capsule(), interactive: false)
-                    .padding(.bottom, PulseSpacing.xl)
+                    // Sits above the floating selection bar when one is showing.
+                    .padding(.bottom, model.hasFloatingBar ? PulseSpacing.xl + 52 : PulseSpacing.xl)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     .accessibilityAddTraits(.updatesFrequently)
             }
@@ -148,11 +162,15 @@ struct AppIconView: View {
             if let image = IconCache.shared.icon(forBundle: bundlePath, size: size, isDark: colorScheme == .dark) {
                 Image(nsImage: image).resizable().interpolation(.high)
             } else {
-                Image(systemName: kind == .system ? "gearshape.2" : "terminal")
-                    .resizable()
-                    .scaledToFit()
-                    .padding(size * 0.14)
-                    .foregroundStyle(.secondary)
+                // Same footprint as an app icon, so rows align whatever they show.
+                RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+                    .fill(.quaternary)
+                    .overlay {
+                        Image(systemName: kind == .system ? "gearshape.2.fill" : "terminal.fill")
+                            .font(.system(size: size * 0.46, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(size * 0.06)
             }
         }
         .frame(width: size, height: size)

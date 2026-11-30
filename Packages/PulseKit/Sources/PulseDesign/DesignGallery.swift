@@ -17,6 +17,17 @@ public struct DesignGallery: View {
         }
     }
 
+    private var sampleMemory: MemoryStats {
+        var memory = MemoryStats()
+        memory.total = 16_000_000_000
+        memory.app = 7_000_000_000
+        memory.wired = 2_500_000_000
+        memory.compressed = 1_700_000_000
+        memory.cached = 3_000_000_000
+        memory.swapUsed = 0
+        return memory
+    }
+
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PulseSpacing.xl) {
@@ -39,12 +50,17 @@ public struct DesignGallery: View {
                 SectionHeader("Metric tiles")
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: PulseLayout.tileMinWidth), spacing: PulseSpacing.medium)],
                           spacing: PulseSpacing.medium) {
-                    MetricTile(kind: .cpu, value: "23%", numericValue: 23, detail: "User 15% · System 8%",
-                               status: .normal, series: samplePoints.map(\.value), seriesMaximum: 100)
-                    MetricTile(kind: .memory, value: "11.2 GB", numericValue: 11.2, detail: "of 16 GB · Swap 0 KB",
-                               status: .elevated, series: samplePoints.map { $0.value / 2 + 30 }, seriesMaximum: 100)
-                    MetricTile(kind: .network, value: "1.2 MB/s", numericValue: 1.2, detail: "↑ 84 KB/s")
-                    MetricTile(kind: .disk, value: "212 GB free", numericValue: 212, detail: "of 994 GB", status: .critical)
+                    MetricTile(kind: .cpu, value: "23%", detail: "User 15% · System 8%",
+                               series: samplePoints.map(\.value), seriesMaximum: 100)
+                    MetricTile(kind: .memory, value: "11.2 GB", detail: "of 16 GB · Swap 0 KB", status: .elevated) {
+                        MemoryCompositionBar(memory: sampleMemory)
+                    }
+                    MetricTile(kind: .energy, value: "4.2 W", detail: "80% · On power") {
+                        UsageBar(fraction: 0.8, color: MetricKind.energy.color, height: 6)
+                    }
+                    MetricTile(kind: .disk, value: "212 GB free", detail: "of 994 GB", status: .critical) {
+                        UsageBar(fraction: 0.79, color: MetricKind.disk.color, height: 6)
+                    }
                 }
 
                 SectionHeader("Gauges and bars")
@@ -60,6 +76,9 @@ public struct DesignGallery: View {
                     }
                     .frame(width: 160)
                 }
+                MemoryCompositionBar(memory: sampleMemory, showsLegend: true)
+                CoreClusterView(cpu: CPUStats(total: 30, cores: [12, 8, 20, 5, 60, 35, 10, 80, 4, 22],
+                                              efficiencyCoreCount: 4, performanceCoreCount: 6))
 
                 SectionHeader("Timeline", subtitle: "Gaps are shown honestly; hover to inspect")
                 PulseCard {

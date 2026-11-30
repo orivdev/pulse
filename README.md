@@ -6,13 +6,15 @@ Version 1.0.0 (v1 scope). macOS 26 or later, Apple silicon and Intel.
 
 ## What v1 does
 
+The main window has four sections: **Overview** (is my Mac OK, and what's driving the load), **Activity** (apps with their helpers grouped, or every process), **History** and **Insights**.
+
 - **Per-app monitoring.** CPU, memory footprint, energy, threads and disk I/O for every app. Each app's helpers are grouped under it: macOS's own "responsible process" attribution is used first, then the outermost `.app` bundle.
 - **Whole-Mac readings.** CPU overall and per core (efficiency and performance cores shown separately), memory used, wired, compressed and cached, swap, memory pressure, thermal state, battery, free disk space, network throughput and uptime.
 - **History.** Rows are summarised every minute and kept for 24 hours. Hourly roll-ups are kept for 30 days, ready for the 7- and 30-day views planned for v2. Click a point on the History chart to see which apps were responsible at that minute. History can be exported as CSV.
 - **Quit and Force Quit.** Quit works the way it does from the Dock, so apps can save your work; Force Quit asks for confirmation first. Critical system processes are protected, and a PID is re-checked before it is signalled so a reused PID is never hit.
 - **Alerts.** You choose the CPU threshold and how long it must last. Memory-pressure alerts, quiet hours and per-app mute are included. Notifications carry Quit App and Mute This App actions.
-- **Optimise.** Runaway apps, plain-language memory advice (no "RAM cleaning"), apps using the most energy, and launch agents and daemons with a link to Login Items settings.
-- **Menu bar.** Live CPU and memory beside the Pulse glyph. The dropdown shows gauges, the top 5 apps with one-click Quit, and shortcuts.
+- **Insights.** Runaway apps, plain-language memory advice (no "RAM cleaning") with a memory breakdown, apps using the most energy now and over 24 hours, and launch agents and daemons with a link to Login Items settings.
+- **Menu bar.** Live CPU and memory beside the Pulse glyph. The dropdown shows CPU with a trend line, a memory breakdown, network, battery and temperature, and the top 5 apps by CPU, memory or energy. Clicking an app opens it in Activity; quitting one takes two clicks, and the list stops reordering while the pointer is over it.
 - **Privacy.** No servers, accounts, analytics or third-party code. Settings ▸ Privacy shows a live count of Pulse's own network connections (always 0 in v1), the database location and size, Delete All History, and Pulse's own CPU and memory use.
 
 ## Project layout
@@ -50,7 +52,7 @@ Launch arguments:
 | Argument | Effect |
 | --- | --- |
 | `--background` | Start in the menu bar only |
-| `--section apps` | Open on a given screen (`overview`, `apps`, `processes`, `history` or `optimise`) |
+| `--section apps` | Open on a given screen (`overview`, `activity`, `apps`, `processes`, `history` or `insights`) |
 | `--snapshot <dir>` | Debug builds only: render every screen in light and dark to PNG from an off-screen window, then quit |
 
 In Debug builds, Help ▸ Design Gallery shows every component.
@@ -64,8 +66,10 @@ CPU is the share of one core averaged over several minutes. Memory is the physic
 | --- | --- | --- |
 | Menu bar only, showing CPU and memory | about 0.3% | about 21 MB |
 | Menu bar only, icon only | about 0.12% | about 21 MB |
-| Main window open on Overview | about 1.1–1.2% | about 44 MB |
-| Main window open on Apps or Processes | about 1.7–2% | about 76–98 MB |
+| Overview | about 0.9% | about 41 MB |
+| Activity ▸ Apps (open apps) | about 0.8% | about 65 MB |
+| Activity ▸ Processes (every process) | about 1.9% | about 77 MB |
+| History, Insights | about 0.6–0.8% | about 43–81 MB |
 
 How it stays light:
 

@@ -49,14 +49,16 @@ private struct GeneralSettings: View {
             } footer: {
                 Text("Pulse keeps monitoring from the menu bar after you close its window. History only covers the time Pulse is running.")
             }
-            Section("Sampling") {
+            Section {
                 Picker("Measure every", selection: $settings.sampleInterval) {
                     Text("2 seconds").tag(2.0)
                     Text("5 seconds").tag(5.0)
                     Text("10 seconds").tag(10.0)
                 }
-                Text("More frequent sampling makes live numbers more responsive and costs slightly more energy.")
-                    .font(PulseType.caption).foregroundStyle(.secondary)
+            } header: {
+                Text("Sampling")
+            } footer: {
+                Text("More frequent sampling makes live numbers more responsive and costs slightly more energy. While no Pulse window is open, apps are measured every 15 seconds; history averages are just as accurate.")
             }
         }
         .formStyle(.grouped)
@@ -70,10 +72,19 @@ private struct MenuBarSettings: View {
     var body: some View {
         @Bindable var settings = settings
         Form {
-            Picker("Show in the menu bar", selection: $settings.menuBarDisplay) {
-                ForEach(PulseSettings.MenuBarDisplay.allCases) { Text($0.title).tag($0) }
+            Section {
+                MenuBarPreview(display: settings.menuBarDisplay)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
             }
-            .pickerStyle(.radioGroup)
+            Section {
+                Picker("Show in the menu bar", selection: $settings.menuBarDisplay) {
+                    ForEach(PulseSettings.MenuBarDisplay.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.radioGroup)
+            } footer: {
+                Text("Numbers update every few seconds. Icon only uses the least energy, because the menu bar never needs redrawing.")
+            }
         }
         .formStyle(.grouped)
     }
@@ -98,7 +109,7 @@ private struct AlertSettings: View {
                     }
                 }
             }
-            Section("High CPU") {
+            Section {
                 LabeledContent("Alert when an app uses more than") {
                     Stepper(value: $settings.alertRules.cpuThreshold, in: 30...800, step: 10) {
                         Text("\(Int(settings.alertRules.cpuThreshold))%").monospacedDigit()
@@ -111,8 +122,10 @@ private struct AlertSettings: View {
                     Text("10 minutes").tag(600.0)
                     Text("30 minutes").tag(1800.0)
                 }
+            } header: {
+                Text("High CPU")
+            } footer: {
                 Text("100% is one full CPU core, the same scale Activity Monitor uses.")
-                    .font(PulseType.caption).foregroundStyle(.secondary)
             }
             Section("Memory") {
                 Toggle("Alert when memory pressure stays elevated", isOn: $settings.alertRules.memoryPressureAlerts)
@@ -204,5 +217,42 @@ private struct PrivacySettings: View {
         } message: {
             Text("This permanently removes every recorded minute, hourly summary and alert. Live monitoring continues.")
         }
+    }
+}
+
+/// A strip of fake menu bar showing exactly what the chosen option looks like.
+private struct MenuBarPreview: View {
+    @Environment(PulseModel.self) private var model
+    let display: PulseSettings.MenuBarDisplay
+
+    var body: some View {
+        let reading = model.menuBarReading
+        let cpu = PulseFormat.wholePercent(reading.cpu)
+        let memory = "\(Int(reading.memoryFraction * 100))%"
+        let text: Text = switch display {
+        case .iconOnly: Text("\(Image("MenuBarIcon"))")
+        case .cpu: Text("\(Image("MenuBarIcon")) \(cpu)")
+        case .memory: Text("\(Image("MenuBarIcon")) \(memory)")
+        case .cpuAndMemory: Text("\(Image("MenuBarIcon")) \(cpu)  \(memory)")
+        }
+        HStack(spacing: PulseSpacing.large) {
+            Image(systemName: "wifi")
+            Image(systemName: "battery.75percent")
+            text
+                .monospacedDigit()
+                .padding(.horizontal, PulseSpacing.small)
+                .padding(.vertical, PulseSpacing.xxs)
+                .background(Color.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: PulseRadius.badge))
+            Text(Date(), format: .dateTime.weekday(.abbreviated).hour().minute())
+        }
+        .font(.system(size: 13))
+        .foregroundStyle(.primary)
+        .padding(.horizontal, PulseSpacing.large)
+        .padding(.vertical, PulseSpacing.small)
+        .frame(maxWidth: 360, alignment: .trailing)
+        .background(.bar, in: RoundedRectangle(cornerRadius: PulseRadius.control, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Menu bar preview")
+        .accessibilityValue(display.title)
     }
 }

@@ -11,11 +11,9 @@ struct OnboardingView: View {
     var body: some View {
         VStack(spacing: PulseSpacing.xl) {
             VStack(spacing: PulseSpacing.medium) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .frame(width: 96, height: 96)
-                    .accessibilityHidden(true)
-                Text("Welcome to Oriv Pulse").font(.system(size: 22, weight: .semibold))
+                // Drawn for the current appearance (the light or dark app icon).
+                AppIconView(bundlePath: Bundle.main.bundlePath, kind: .app, size: 96)
+                Text("Welcome to Oriv Pulse").font(PulseType.heroTitle)
                 Text("Know what's slowing your Mac down, and fix it.")
                     .font(PulseType.body).foregroundStyle(.secondary)
             }
@@ -30,8 +28,9 @@ struct OnboardingView: View {
             }
             .frame(maxWidth: 400)
 
-            VStack(alignment: .leading, spacing: PulseSpacing.small) {
+            VStack(alignment: .leading, spacing: PulseSpacing.medium) {
                 Toggle("Open Oriv Pulse at login so history has no gaps", isOn: $openAtLogin)
+                Divider()
                 HStack {
                     Text("Alerts for runaway apps")
                     Spacer()
@@ -45,14 +44,17 @@ struct OnboardingView: View {
                     }
                 }
             }
-            .frame(maxWidth: 400)
+            .padding(PulseSpacing.large)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: PulseRadius.card, style: .continuous))
+            .frame(maxWidth: 440)
 
             Button("Get Started") {
                 try? LoginItem.set(openAtLogin)
                 settings.hasCompletedOnboarding = true
                 dismiss()
             }
-            .buttonStyle(.glassProminent)
+            .buttonStyle(.borderedProminent)
+            .tint(PulseColor.brand)
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
         }

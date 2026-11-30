@@ -37,7 +37,15 @@ Pulse follows Apple's Human Interface Guidelines for macOS 26 (Liquid Glass) and
 
 ## Components
 
-`PulseCard` · `MetricTile` · `MetricValue` (numeric content transition) · `StatusBadge` · `UsageBar` · `GaugeRing` · `Sparkline` · `TimelineChart` (honest gaps, hover selection, peak annotation) · `SectionHeader` · `PulseEmptyState` · `pulseGlass(in:)`.
+`PulseCard` · `MetricTile` (value, detail and a footer slot: sparkline, `MemoryCompositionBar` or `UsageBar`) · `MetricValue` · `StatusBadge` · `UsageBar` · `SegmentedBar` · `MemoryCompositionBar` · `CoreClusterView` · `Sparkline` (with `Sparkline.scale` so low values stay readable) · `TimelineChart` (unrecorded time shaded, hover selection, peak annotation) · `SectionHeader` · `PulseEmptyState` · `pulseGlass(in:)`. `GaugeRing` remains in the gallery but isn't used in the app.
+
+App-level patterns:
+
+- **Status only when it matters.** Tiles show a status badge only when a metric is elevated or critical. Overview leads with one status line; attention items appear inline, with their actions, only when there are any.
+- **One ranked-app row** (`AppRankingList`) on Overview and Insights: the ranking metric with an inline bar, the other metric secondary, hover Quit, click to open the app in Activity.
+- **Zero is quiet.** Missing or negligible table values show as a tertiary "—".
+- **Inspectors don't move content.** App details and History's "Moment" live in `.inspector`, so selecting something never reflows the page.
+- **No glass buttons on glass surfaces.** Inside the menu bar panel (already glass), use `.bordered` and `.borderedProminent` tinted with the brand teal.
 
 ## Motion and performance policy
 

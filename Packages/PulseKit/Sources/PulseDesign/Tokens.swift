@@ -25,6 +25,7 @@ public enum PulseRadius {
 
 /// Mac text styles. Numbers always use monospaced digits so live values don't jitter.
 public enum PulseType {
+    public static let heroTitle: Font = .system(size: 22, weight: .semibold)
     public static let windowTitle: Font = .system(size: 17, weight: .semibold)
     public static let title: Font = .system(size: 15, weight: .semibold)
     public static let headline: Font = .system(size: 13, weight: .semibold)
@@ -46,7 +47,11 @@ public enum PulseLayout {
     public static let tileHeight: CGFloat = 132
     public static let rowHeight: CGFloat = 28
     public static let appIconSize: CGFloat = 20
-    public static let menuBarPanelWidth: CGFloat = 340
+    public static let menuBarPanelWidth: CGFloat = 364
+    /// Inline magnitude bars beside a number (lists and tables).
+    public static let inlineBarWidth: CGFloat = 56
+    /// Footer slot of a metric tile (sparkline, bar), so every tile has the same height.
+    public static let tileFooterHeight: CGFloat = 28
     public static let contentMaxWidth: CGFloat = 1200
 }
 
@@ -91,6 +96,13 @@ public enum PulseColor {
     /// Oriv Pulse teal, from the app icon. Used sparingly: brand moments and the selected state.
     public static let brand = Color.adaptive(light: 0x2E6A6D, dark: 0x7CC4C0)
     public static let porcelain = Color(nsColor: NSColor(hex: 0xFFF7ED))
+
+    /// Memory composition. Distinct hues (not opacity steps) so the parts stay apart in Dark Mode
+    /// and under Increase Contrast.
+    public static let memoryApp = MetricKind.memory.color
+    public static let memoryWired = Color.adaptive(light: 0x3F3394, dark: 0x8E80F5)
+    public static let memoryCompressed = Color.adaptive(light: 0xB487E8, dark: 0xE0CCFF)
+    public static let memoryCached = Color.secondary.opacity(0.3)
 }
 
 /// One fixed colour per metric, used everywhere that metric appears.

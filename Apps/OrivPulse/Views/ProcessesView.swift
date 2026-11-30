@@ -2,7 +2,7 @@ import PulseCore
 import PulseDesign
 import SwiftUI
 
-/// Every process on the Mac, with multi-select quit from a floating glass action bar.
+/// Activity ▸ Processes: every process on the Mac, with multi-select quit from a floating glass action bar.
 struct ProcessesView: View {
     enum OwnerFilter: String, CaseIterable, Identifiable {
         case all, mine, system
@@ -18,13 +18,13 @@ struct ProcessesView: View {
 
     @Environment(PulseModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var search = ""
     @State private var filter: OwnerFilter = .all
     @State private var selection = Set<ProcessKey>()
     @State private var sortOrder = [KeyPathComparator(\ProcessSample.cpuPercent, order: .reverse)]
 
     private var rows: [ProcessSample] {
         let currentUID = getuid()
+        let search = model.processSearch
         return model.snapshot.processes
             .filter {
                 switch filter {
@@ -45,7 +45,9 @@ struct ProcessesView: View {
     }
 
     var body: some View {
+        @Bindable var model = model
         let rows = rows
+        let hidden = model.snapshot.processes.reduce(0) { $0 + ($1.isAccessible ? 0 : 1) }
         Table(rows, selection: $selection, sortOrder: $sortOrder) {
             TableColumn("Name", value: \.name) { process in
                 HStack(spacing: PulseSpacing.small) {
@@ -94,17 +96,28 @@ struct ProcessesView: View {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
             }
         }
-        .searchable(text: $search, placement: .toolbar, prompt: "Search name, app or PID")
-        .navigationTitle("Processes")
-        .navigationSubtitle("\(rows.count) of \(model.snapshot.processes.count)")
+        .onDeleteCommand {
+            let chosen = selectedProcesses.filter { $0.restriction == .none }
+            if !chosen.isEmpty { model.requestQuit(.processes(chosen)) }
+        }
+        .searchable(text: $model.processSearch, placement: .toolbar, prompt: "Search name, app or PID")
+        .navigationTitle("Activity")
+        // macOS hides other users' usage without an admin helper; say so quietly, with the lock icons as detail.
+        .navigationSubtitle(hidden > 0 ? "\(rows.count) processes · \(hidden) hidden by macOS" : "\(rows.count) processes")
         .toolbar {
+            ToolbarItem { ActivityModePicker() }
+            ToolbarSpacer(.fixed)
             ToolbarItem {
                 Picker("Show", selection: $filter) {
                     ForEach(OwnerFilter.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
+                .fixedSize()
+                .help("Choose whose processes to show")
             }
         }
+        .onChange(of: selection.isEmpty, initial: true) { _, isEmpty in model.hasFloatingBar = !isEmpty }
+        .onDisappear { model.hasFloatingBar = false }
         .overlay(alignment: .bottom) {
             let chosen = selectedProcesses
             ZStack {
@@ -114,18 +127,6 @@ struct ProcessesView: View {
                 }
             }
             .animation(PulseMotion.adaptive(reduceMotion, PulseMotion.spring), value: chosen.isEmpty)
-        }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            if model.snapshot.processes.contains(where: { !$0.isAccessible }) {
-                Label("Usage for some system processes is hidden by macOS. Reading them needs an admin helper, planned for a later version.",
-                      systemImage: "info.circle")
-                    .font(PulseType.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, PulseSpacing.large)
-                    .padding(.vertical, PulseSpacing.small)
-                    .background(.bar)
-            }
         }
     }
 }
