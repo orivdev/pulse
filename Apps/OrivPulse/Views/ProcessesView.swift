@@ -36,6 +36,8 @@ struct ProcessesView: View {
             .filter {
                 search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
                     || $0.appName.localizedCaseInsensitiveContains(search) || String($0.pid) == search
+                    || $0.detail?.localizedCaseInsensitiveContains(search) == true
+                    || $0.workingDirectory?.localizedCaseInsensitiveContains(search) == true
             }
             .sorted(using: sortOrder) { $0.name != $1.name ? $0.name < $1.name : $0.pid < $1.pid }
     }
@@ -56,7 +58,12 @@ struct ProcessesView: View {
                 }
                 .help(process.path ?? process.name)
             }
-            .width(min: 160, ideal: 240)
+            .width(min: 160, ideal: 220)
+            TableColumn("Details", value: \.activityDescription) { process in
+                Text(process.activityDescription).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .help(process.workingDirectory ?? process.activityDescription)
+            }
+            .width(min: 80, ideal: 200)
             TableColumn("CPU", value: \.cpuPercent) { process in
                 Text(process.isAccessible ? PulseFormat.percent(process.cpuPercent) : "—").monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -100,7 +107,7 @@ struct ProcessesView: View {
             let chosen = selectedProcesses.filter { $0.restriction == .none }
             if !chosen.isEmpty { model.requestQuit(.processes(chosen)) }
         }
-        .searchable(text: $model.processSearch, placement: .toolbar, prompt: "Search name, app or PID")
+        .searchable(text: $model.processSearch, placement: .toolbar, prompt: "Search name, app, folder or PID")
         .navigationTitle("Activity")
         // macOS hides other users' usage without an admin helper; say so quietly, with the lock icons as detail.
         .navigationSubtitle(hidden > 0 ? "\(rows.count) processes · \(hidden) hidden by macOS" : "\(rows.count) processes")
@@ -155,5 +162,12 @@ private struct SelectionActionBar: View {
         .padding(.vertical, PulseSpacing.small)
         .pulseGlass(in: Capsule())
         .padding(.bottom, PulseSpacing.xl)
+    }
+}
+
+extension ProcessSample {
+    /// What the process is doing and where, e.g. "node vite dev · ~/Projects/site" or "Renderer".
+    var activityDescription: String {
+        [detail, workingDirectory.map(ProcessDetails.abbreviatingHome)].compactMap { $0 }.joined(separator: " · ")
     }
 }

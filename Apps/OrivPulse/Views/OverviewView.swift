@@ -131,8 +131,9 @@ private struct VitalTiles: View {
                 MemoryCompositionBar(memory: system.memory, height: 10)
             }
 
-            let energySeries = live.map(\.energy)
-            MetricTile(kind: .energy, value: PulseFormat.power(live.last?.energy ?? 0), detail: energyDetail(system)) {
+            // The whole Mac when the battery's power meter is available, otherwise macOS's app estimates.
+            let energySeries = system.power != nil ? live.compactMap(\.power) : live.map(\.energy)
+            MetricTile(kind: .energy, value: PulseFormat.power(system.power ?? live.last?.energy ?? 0), detail: energyDetail(system)) {
                 Sparkline(values: energySeries, color: MetricKind.energy.color,
                           maximum: Sparkline.scale(for: energySeries, floor: 1, ceiling: .infinity))
             }
@@ -149,12 +150,13 @@ private struct VitalTiles: View {
     }
 
     private func energyDetail(_ system: SystemStats) -> String {
-        guard let battery = system.battery else { return "Apps · Thermal \(system.thermal.label.lowercased())" }
+        let source = system.power != nil ? "Whole Mac" : "Apps"
+        guard let battery = system.battery else { return "\(source) · Thermal \(system.thermal.label.lowercased())" }
         let level = "\(Int((battery.level * 100).rounded()))%"
-        if battery.isCharging { return "Apps · Battery \(level), charging" }
-        if battery.isOnACPower { return "Apps · Battery \(level), on power" }
-        if let minutes = battery.minutesRemaining { return "Apps · Battery \(level), \(PulseFormat.duration(TimeInterval(minutes * 60))) left" }
-        return "Apps · Battery \(level)"
+        if battery.isCharging { return "\(source) · Battery \(level), charging" }
+        if battery.isOnACPower { return "\(source) · Battery \(level), plugged in" }
+        if let minutes = battery.minutesRemaining { return "\(source) · Battery \(level), \(PulseFormat.duration(TimeInterval(minutes * 60))) left" }
+        return "\(source) · Battery \(level)"
     }
 }
 

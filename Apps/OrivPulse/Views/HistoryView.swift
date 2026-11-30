@@ -60,6 +60,22 @@ struct HistoryView: View {
                                 .frame(height: 150)
                         }
                     }
+                    if hasPower {
+                        let measured = system.contains { $0.power != nil }
+                        PulseCard {
+                            VStack(alignment: .leading, spacing: PulseSpacing.medium) {
+                                SectionHeader(measured ? "Mac power" : "App power",
+                                              subtitle: measured ? "Average each minute, measured by the battery's power meter"
+                                                                 : "Average each minute, estimated by macOS for all apps")
+                                TimelineChart(points: system.compactMap { point in
+                                    measured ? point.power.map { TimelinePoint(date: point.date, value: $0, peak: point.powerMax) }
+                                             : TimelinePoint(date: point.date, value: point.appPower)
+                                }, kind: .energy, domain: interval.start...interval.end,
+                                selection: $selection) { PulseFormat.power($0) }
+                                    .frame(height: 150)
+                            }
+                        }
+                    }
                     PulseCard {
                         VStack(alignment: .leading, spacing: PulseSpacing.medium) {
                             SectionHeader("Top apps", subtitle: "In the last \(range.title.lowercased()). Click an app to open it in Activity.")
@@ -129,6 +145,8 @@ struct HistoryView: View {
         .task(id: selection) { await loadMoment() }
     }
 
+    private var hasPower: Bool { system.contains { $0.power != nil || $0.appPower > 0 } }
+
     private var memorySubtitle: String {
         guard let total = system.last?.memoryTotal, total > 0 else { return "Average each minute" }
         let peak = system.map(\.memoryUsed).max() ?? 0
@@ -169,6 +187,10 @@ private struct SummaryStrip: View {
             item("Average CPU", PulseFormat.percent(average))
             item("Peak CPU", peak.map { "\(PulseFormat.percent($0.cpuMax)) at \($0.date.formatted(date: .omitted, time: .shortened))" } ?? "—")
             item("Peak memory", PulseFormat.bytes(memoryPeak))
+            if system.contains(where: { $0.power != nil }) {
+                item("Energy used", PulseFormat.energy(system.reduce(0) { $0 + ($1.power ?? 0) * Double($1.powerMinutes) / 60 }))
+                    .help("The whole Mac, measured by the battery's power meter.")
+            }
             item("Recorded", "\(PulseFormat.duration(recorded)) of \(range.title.lowercased())")
                 .help("Pulse records while it's running and your Mac is awake. Shaded areas on the charts weren't recorded.")
             Spacer(minLength: 0)
@@ -203,6 +225,10 @@ private struct MomentInspector: View {
                             .font(PulseType.detail).monospacedDigit()
                         Text("Memory \(PulseFormat.bytes(minute.memoryUsed))")
                             .font(PulseType.detail).foregroundStyle(.secondary).monospacedDigit()
+                        if let power = minute.power {
+                            Text("Power \(PulseFormat.power(power))")
+                                .font(PulseType.detail).foregroundStyle(.secondary).monospacedDigit()
+                        }
                     }
                     Divider()
                     Text("Apps using the most CPU").font(PulseType.sectionLabel).foregroundStyle(.secondary)
@@ -238,7 +264,7 @@ private struct MomentInspector: View {
 /// Top apps for the range, sortable by any column. Rows open the app in Activity.
 private struct UsageTable: View {
     enum Column: String, CaseIterable {
-        case name, cpuTime, average, peak, memory, memoryPeak, active
+        case name, cpuTime, average, peak, memory, memoryPeak, energy, active
         var title: String {
             switch self {
             case .name: "App"
@@ -247,6 +273,7 @@ private struct UsageTable: View {
             case .peak: "Peak CPU"
             case .memory: "Avg memory"
             case .memoryPeak: "Peak memory"
+            case .energy: "Energy"
             case .active: "Active"
             }
         }
@@ -266,6 +293,7 @@ private struct UsageTable: View {
             case .peak: lhs.cpuMax < rhs.cpuMax
             case .memory: lhs.memoryAverage < rhs.memoryAverage
             case .memoryPeak: lhs.memoryMax < rhs.memoryMax
+            case .energy: lhs.energyWattHours < rhs.energyWattHours
             case .active: lhs.activeMinutes < rhs.activeMinutes
             }
         }
@@ -312,6 +340,7 @@ private struct UsageTable: View {
                         Text(PulseFormat.percent(row.cpuMax))
                         Text(PulseFormat.bytes(row.memoryAverage))
                         Text(PulseFormat.bytes(row.memoryMax))
+                        Text(PulseFormat.energy(row.energyWattHours))
                         Text(PulseFormat.duration(TimeInterval(row.activeMinutes * 60)))
                     }
                     .font(PulseType.detail.monospacedDigit())

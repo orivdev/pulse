@@ -77,7 +77,7 @@ struct AppsView: View {
             }
             .width(min: 76, ideal: 90)
             .customizationID("memory")
-            TableColumn("Energy", value: \.energyRate) { app in
+            TableColumn("Power", value: \.energyRate) { app in
                 QuietValue(app.energyRate >= 0.001 ? PulseFormat.power(app.energyRate) : nil, secondary: true)
             }
             .width(min: 60, ideal: 72)
@@ -200,7 +200,7 @@ struct AppDetailView: View {
     @Environment(PulseModel.self) private var model
     let appKey: String
     @State private var history: [AppPoint] = []
-    @State private var showMemory = false
+    @State private var metric: RankMetric = .cpu
     @State private var span: Span = .hour
     @State private var chartSelection: Date?
 
@@ -218,7 +218,7 @@ struct AppDetailView: View {
                         }
                         GridRow {
                             stat(nil, "CPU time", PulseFormat.cpuTime(app.cpuTime))
-                            stat(.energy, "Energy", app.energyRate >= 0.001 ? PulseFormat.power(app.energyRate) : "—")
+                            stat(.energy, "Power", app.energyRate >= 0.001 ? PulseFormat.power(app.energyRate) : "—")
                         }
                     }
                 } else {
@@ -293,9 +293,8 @@ struct AppDetailView: View {
             HStack {
                 Text("Usage").font(PulseType.headline)
                 Spacer()
-                Picker("Metric", selection: $showMemory) {
-                    Text("CPU").tag(false)
-                    Text("Memory").tag(true)
+                Picker("Metric", selection: $metric) {
+                    ForEach(RankMetric.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
@@ -309,12 +308,23 @@ struct AppDetailView: View {
             } else {
                 let now = Date()
                 TimelineChart(
-                    points: history.map { TimelinePoint(date: $0.date,
-                                                        value: showMemory ? $0.memoryAverage / PulseFormat.bytesPerGigabyte : $0.cpuAverage,
-                                                        peak: showMemory ? $0.memoryMax / PulseFormat.bytesPerGigabyte : $0.cpuMax) },
-                    kind: showMemory ? .memory : .cpu, domain: now.addingTimeInterval(-span.seconds)...now,
+                    points: history.map { point in
+                        switch metric {
+                        case .cpu: TimelinePoint(date: point.date, value: point.cpuAverage, peak: point.cpuMax)
+                        case .memory: TimelinePoint(date: point.date, value: point.memoryAverage / PulseFormat.bytesPerGigabyte,
+                                                    peak: point.memoryMax / PulseFormat.bytesPerGigabyte)
+                        case .energy: TimelinePoint(date: point.date, value: point.energy)
+                        }
+                    },
+                    kind: metric.kind, domain: now.addingTimeInterval(-span.seconds)...now,
                     selection: $chartSelection,
-                    format: showMemory ? { PulseFormat.gigabytes($0) } : { PulseFormat.percent($0) })
+                    format: { value in
+                        switch metric {
+                        case .cpu: PulseFormat.percent(value)
+                        case .memory: PulseFormat.gigabytes(value)
+                        case .energy: PulseFormat.power(value)
+                        }
+                    })
                     .frame(height: 140)
                 if let peak = history.max(by: { $0.cpuMax < $1.cpuMax }) {
                     Text("Peak CPU \(PulseFormat.percent(peak.cpuMax)) at \(peak.date.formatted(date: .omitted, time: .shortened)) · Peak memory \(PulseFormat.bytes(history.map(\.memoryMax).max() ?? 0))")
@@ -337,8 +347,9 @@ struct AppDetailView: View {
                 HStack(spacing: PulseSpacing.small) {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(process.name).font(PulseType.detail).lineLimit(1).truncationMode(.middle)
-                        Text(verbatim: "PID \(process.pid) · \(process.userName)")
-                            .font(PulseType.caption).foregroundStyle(.secondary)
+                        Text(verbatim: ([process.detail, process.workingDirectory.map(ProcessDetails.abbreviatingHome),
+                                         "PID \(process.pid)"] as [String?]).compactMap { $0 }.joined(separator: " · "))
+                            .font(PulseType.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer()
                     Text(PulseFormat.percent(process.cpuPercent)).font(PulseType.metricInline)

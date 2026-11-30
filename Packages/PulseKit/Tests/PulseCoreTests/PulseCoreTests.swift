@@ -236,3 +236,76 @@ import Testing
         #expect(PrivacyInspector.socketSummary().internet == 0)
     }
 }
+
+@Suite struct ProcessDetailsTests {
+    @Test func namesChromiumAndElectronHelpers() {
+        #expect(ProcessDetails.describe(arguments: ["Helper", "--type=renderer", "--lang=en"], isInAppBundle: true) == "Renderer")
+        #expect(ProcessDetails.describe(arguments: ["Helper", "--type=renderer", "--extension-process"], isInAppBundle: true) == "Extension")
+        #expect(ProcessDetails.describe(arguments: ["Helper", "--type=gpu-process"], isInAppBundle: true) == "GPU")
+        #expect(ProcessDetails.describe(arguments: ["Helper", "--type=utility", "--utility-sub-type=network.mojom.NetworkService"],
+                                        isInAppBundle: true) == "Network")
+        #expect(ProcessDetails.describe(arguments: ["Helper", "--type=utility", "--utility-sub-type=foo.mojom.ThingService"],
+                                        isInAppBundle: true) == "Thing")
+        #expect(ProcessDetails.describe(arguments: ["/Applications/Mail.app/Contents/MacOS/Mail"], isInAppBundle: true) == nil)
+    }
+
+    @Test func summarisesCommands() {
+        #expect(ProcessDetails.describe(arguments: ["node", "/p/node_modules/vite/bin/vite.js", "dev", "--port", "3000"],
+                                        isInAppBundle: false) == "node vite dev")
+        #expect(ProcessDetails.describe(arguments: ["/usr/local/bin/node", "/usr/local/lib/node_modules/npm/bin/npm-cli.js", "run", "dev"],
+                                        isInAppBundle: false) == "node npm run dev")
+        #expect(ProcessDetails.describe(arguments: ["python3", "-m", "http.server", "8000"], isInAppBundle: false) == "python3 http.server")
+        #expect(ProcessDetails.describe(arguments: ["cargo", "build", "--release"], isInAppBundle: false) == "cargo build")
+        #expect(ProcessDetails.describe(arguments: ["-zsh"], isInAppBundle: false) == nil)
+        #expect(ProcessDetails.describe(arguments: ["T3 Helper", "/App.app/Contents/Resources/server/index.js"], isInAppBundle: true) == "server")
+    }
+
+    @Test func neverShowsValuesThatCouldBeSecrets() {
+        #expect(ProcessDetails.describe(arguments: ["tool", "login", "sk-abcdefghijklmnopqrstuvwxyz0123"], isInAppBundle: false) == "tool login")
+        #expect(ProcessDetails.describe(arguments: ["tool", "TOKEN=abc"], isInAppBundle: false) == nil)
+        #expect(ProcessDetails.describe(arguments: ["tool", "/Users/me/secret.txt"], isInAppBundle: false) == nil)
+    }
+
+    @Test func parsesKernelArgumentLayout() {
+        var bytes: [UInt8] = []
+        withUnsafeBytes(of: Int32(2)) { bytes += $0 }
+        bytes += Array("/bin/tool".utf8) + [0, 0, 0] + Array("tool".utf8) + [0] + Array("run".utf8) + [0] + Array("HOME=/x".utf8) + [0]
+        let parsed = bytes.withUnsafeBytes { ProcessDetails.parseArguments($0) }
+        #expect(parsed == ["tool", "run"])
+    }
+
+    @Test func readsOwnArguments() {
+        #expect(ProcessDetails.arguments(of: getpid())?.isEmpty == false)
+    }
+}
+
+@Suite struct PowerMeterTests {
+    @Test func averagesBetweenMeterRefreshes() {
+        // 56 readings totalling 1,086,147 mW-readings: 19.4 W, even though the latest instant reading is 13.2 W.
+        let watts = PowerMeter.watts(total: 4_437_544_194, count: 462_133, instant: 13_198,
+                                     lastTotal: 4_436_458_047, lastCount: 462_077, lastWatts: 27.5)
+        #expect(abs((watts ?? 0) - 19.395) < 0.01)
+    }
+
+    @Test func keepsTheLastAverageUntilTheMeterRefreshes() {
+        #expect(PowerMeter.watts(total: 10, count: 5, instant: 9000, lastTotal: 10, lastCount: 5, lastWatts: 7) == 7)
+    }
+
+    @Test func startsFromTheInstantReading() {
+        #expect(PowerMeter.watts(total: 10, count: 5, instant: 9000, lastTotal: nil, lastCount: nil, lastWatts: nil) == 9)
+    }
+}
+
+@Suite struct EnergyCounterTests {
+    @Test func countsEnergyForBusyWork() throws {
+        // Earlier builds read ri_billed_energy, which stays at zero for ordinary work.
+        let before = try #require(ProcessEnumerator.usage(of: getpid()))
+        let end = Date().addingTimeInterval(0.3)
+        var spin = 0.0
+        while Date() < end { spin += sin(spin) + 1 }
+        #expect(spin > 0)
+        let after = try #require(ProcessEnumerator.usage(of: getpid()))
+        #expect(after.energy > before.energy)
+    }
+}
+

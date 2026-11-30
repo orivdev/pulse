@@ -6,15 +6,17 @@ Version 1.0.0 (v1 scope). macOS 26 or later, Apple silicon and Intel.
 
 ## What v1 does
 
-The main window has four sections: **Overview** (is my Mac OK, and what's driving the load), **Activity** (apps with their helpers grouped, or every process), **History** and **Insights**.
+The main window has five sections: **Overview** (is my Mac OK, and what's driving the load), **Activity** (apps with their helpers grouped, or every process), **Power**, **History** and **Insights**.
 
-- **Per-app monitoring.** CPU, memory footprint, energy, threads and disk I/O for every app. Each app's helpers are grouped under it: macOS's own "responsible process" attribution is used first, then the outermost `.app` bundle.
+- **Per-app monitoring.** CPU, memory footprint, power, threads and disk I/O for every app. Each app's helpers are grouped under it: macOS's own "responsible process" attribution is used first, then the outermost `.app` bundle.
+- **What each process is doing.** Browser and Electron helpers are labelled by job (Renderer, GPU, Network, Audio, Extension…). Commands an app or terminal started show a short command and their folder, such as `node vite dev · ~/Projects/site` or a coding agent's project folder. Only the user's own processes can be read, macOS's own daemons are skipped, and only the short description is kept, in memory. Full command lines and environments are never stored. Which browser *tab* a renderer belongs to isn't available to other apps.
 - **Whole-Mac readings.** CPU overall and per core (efficiency and performance cores shown separately), memory used, wired, compressed and cached, swap, memory pressure, thermal state, battery, free disk space, network throughput and uptime.
-- **History.** Rows are summarised every minute and kept for 24 hours. Hourly roll-ups are kept for 30 days, ready for the 7- and 30-day views planned for v2. Click a point on the History chart to see which apps were responsible at that minute. History can be exported as CSV.
+- **Power.** On MacBooks, whole-Mac power is measured by the battery's power meter (average over each minute) and recorded in history. Per-app power is macOS's own estimate (`ri_energy_nj`), which doesn't include the display, so apps add up to less than the whole Mac. The Power section shows power now and over time, battery level, the apps using the most power now and the most energy over the range, what is keeping the Mac awake (from the power manager's assertions), and battery health (maximum capacity, cycles, temperature, charger). Desktop Macs show the app estimates only.
+- **History.** Rows are summarised every minute and kept for 24 hours. Hourly roll-ups are kept for 30 days, ready for the 7- and 30-day views planned for v2. Click a point on the History chart to see which apps were responsible at that minute. CPU, memory and power are charted; the top-apps table includes energy used. History can be exported as CSV.
 - **Quit and Force Quit.** Quit works the way it does from the Dock, so apps can save your work; Force Quit asks for confirmation first. Critical system processes are protected, and a PID is re-checked before it is signalled so a reused PID is never hit.
 - **Alerts.** You choose the CPU threshold and how long it must last. Memory-pressure alerts, quiet hours and per-app mute are included. Notifications carry Quit App and Mute This App actions.
-- **Insights.** Runaway apps, plain-language memory advice (no "RAM cleaning") with a memory breakdown, apps using the most energy now and over 24 hours, and launch agents and daemons with a link to Login Items settings.
-- **Menu bar.** Live CPU and memory beside the Pulse glyph. The dropdown shows CPU with a trend line, a memory breakdown, network, battery and temperature, and the top 5 apps by CPU, memory or energy. Clicking an app opens it in Activity; quitting one takes two clicks, and the list stops reordering while the pointer is over it.
+- **Insights.** Runaway apps, plain-language memory advice (no "RAM cleaning") with a memory breakdown, and launch agents and daemons with a link to Login Items settings.
+- **Menu bar.** Live CPU and memory beside the Pulse glyph. The dropdown shows CPU with a trend line, a memory breakdown, network, battery, Mac power and (when it's raised) temperature, and the top 5 apps by CPU, memory or power. Clicking an app opens it in Activity; quitting one takes two clicks, and the list stops reordering while the pointer is over it.
 - **Privacy.** No servers, accounts, analytics or third-party code. Settings ▸ Privacy shows a live count of Pulse's own network connections (always 0 in v1), the database location and size, Delete All History, and Pulse's own CPU and memory use.
 
 ## Project layout
@@ -41,7 +43,7 @@ open "build/mac/Build/Products/Release/Oriv Pulse.app"
 
 Debug builds use the bundle ID `dev.oriv.pulse.debug`, so their settings stay separate from Release.
 
-Tests (29, using Swift Testing):
+Tests (45, using Swift Testing):
 
 ```sh
 cd Packages/PulseKit && swift test
@@ -52,7 +54,7 @@ Launch arguments:
 | Argument | Effect |
 | --- | --- |
 | `--background` | Start in the menu bar only |
-| `--section apps` | Open on a given screen (`overview`, `activity`, `apps`, `processes`, `history` or `insights`) |
+| `--section apps` | Open on a given screen (`overview`, `activity`, `apps`, `processes`, `power`, `history` or `insights`) |
 | `--snapshot <dir>` | Debug builds only: render every screen in light and dark to PNG from an off-screen window, then quit |
 
 In Debug builds, Help ▸ Design Gallery shows every component.
@@ -86,4 +88,5 @@ Pulse shows its own usage in the sidebar footer and in Settings ▸ Privacy.
 - Usage of processes owned by root or other users is hidden by macOS without an admin helper (planned for v3). Those processes are still listed and marked with a lock.
 - History only covers the time Pulse is running. Gaps from sleep or quitting are shown as gaps.
 - Per-app network usage and per-app GPU usage aren't available through public APIs.
-- Energy is an estimate based on macOS's per-process energy accounting.
+- Per-app power is an estimate based on macOS's per-process energy accounting and covers CPU work, not the display or most GPU work. Builds before this one read a counter (`ri_billed_energy`) that stays at zero for most work; that history is cleared once on upgrade.
+- The battery's power meter refreshes about once a minute, so "Mac power now" is the average over the latest minute.

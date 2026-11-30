@@ -10,6 +10,9 @@ enum DebugSnapshots {
     static func run(model: PulseModel, to folder: URL) {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSApp.setActivationPolicy(.accessory)
+        // The window is parked off-screen (and the display may be asleep), so macOS reports it as hidden
+        // and Pulse would stop refreshing figures. Count the capture itself as something on screen.
+        model.setVisible(true, surface: "snapshot")
         Task {
             // Hide the main window as soon as it exists, and let a few samples (and a history minute) arrive.
             // Park the window off-screen (it still renders) so the person at the Mac isn't disturbed.
@@ -29,7 +32,7 @@ enum DebugSnapshots {
                 try? await Task.sleep(for: .seconds(1))
                 let screens: [(String, SidebarItem, ActivityMode)] = [
                     ("overview", .overview, .apps), ("apps", .activity, .apps), ("processes", .activity, .processes),
-                    ("history", .history, .apps), ("insights", .insights, .apps),
+                    ("power", .power, .apps), ("history", .history, .apps), ("insights", .insights, .apps),
                 ]
                 for (name, section, mode) in screens {
                     model.section = section

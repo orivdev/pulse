@@ -20,7 +20,7 @@ struct OnboardingView: View {
 
             VStack(alignment: .leading, spacing: PulseSpacing.large) {
                 feature("gauge.with.dots.needle.33percent", .cpu,
-                        "Every app, measured", "CPU, memory and energy for each app, with its helpers grouped together.")
+                        "Every app, measured", "CPU, memory and power for each app, with its helpers grouped together.")
                 feature("clock.arrow.circlepath", .memory,
                         "History that explains spikes", "See which app caused yesterday's slowdown, minute by minute.")
                 feature("lock.shield", .network,

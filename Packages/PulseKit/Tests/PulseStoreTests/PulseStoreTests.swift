@@ -3,15 +3,16 @@ import Testing
 @testable import PulseCore
 @testable import PulseStore
 
-private func makeApp(_ key: String, name: String? = nil, cpu: Double, memory: UInt64) -> AppSample {
+private func makeApp(_ key: String, name: String? = nil, cpu: Double, memory: UInt64, energy: Double = 0) -> AppSample {
     AppSample(key: key, name: name ?? key.capitalized, bundleID: "dev.test.\(key)", bundlePath: "/Applications/\(key).app",
               kind: .app, processKeys: [ProcessKey(pid: 1, startTime: 1)], threadCount: 4, cpuPercent: cpu,
-              cpuTime: 0, memoryBytes: memory, diskReadRate: 0, diskWriteRate: 0, energyRate: 0,
+              cpuTime: 0, memoryBytes: memory, diskReadRate: 0, diskWriteRate: 0, energyRate: energy,
               launchDate: .now, isAccessible: true, restriction: .none)
 }
 
-private func makeSnapshot(at date: Date, interval: TimeInterval = 5, apps: [AppSample]) -> Snapshot {
+private func makeSnapshot(at date: Date, interval: TimeInterval = 5, apps: [AppSample], power: Double? = nil) -> Snapshot {
     var system = SystemStats()
+    system.power = power
     system.cpu.total = apps.reduce(0) { $0 + $1.cpuPercent } / 10
     system.memory.total = 16_000_000_000
     system.memory.used = 8_000_000_000
@@ -195,5 +196,47 @@ private func makeSnapshot(at date: Date, interval: TimeInterval = 5, apps: [AppS
         try await store.record(try #require(flushed), now: old)
         try await store.prune(now: old + 2 * 86_400)
         #expect(try await store.appSeries(appKey: "a", DateInterval(start: old - 60, end: old + 60)).isEmpty)
+    }
+
+    @Test func recordsPowerAndEnergyUsed() async throws {
+        let store = try temporaryStore()
+        let start = Date(timeIntervalSince1970: 1_800_000_000 / 3600 * 3600)
+        var aggregator = MinuteAggregator()
+        // Two hours at 12 W for the Mac; Safari uses 3 W, Mail 1 W but more CPU.
+        for minute in 0...121 {
+            let date = start + TimeInterval(minute * 60)
+            let apps = [makeApp("safari", cpu: 5, memory: 100_000_000, energy: 3),
+                        makeApp("mail", cpu: 50, memory: 100_000_000, energy: 1)]
+            if let record = aggregator.add(makeSnapshot(at: date, interval: 60, apps: apps, power: 12)) {
+                try await store.record(record, now: date)
+            }
+        }
+        let hour = DateInterval(start: start, end: start + 3599)
+        let minutes = try await store.systemSeries(hour)
+        #expect(minutes.count == 60)
+        #expect(minutes.allSatisfy { $0.power == 12 && $0.powerMinutes == 1 && abs($0.appPower - 4) < 0.0001 })
+        let byEnergy = try await store.topApps(hour, by: .energy)
+        #expect(byEnergy.map(\.appKey) == ["safari", "mail"])
+        #expect(abs((byEnergy.first?.energyWattHours ?? 0) - 3) < 0.0001) // 3 W for an hour
+        #expect(try await store.topApps(hour).first?.appKey == "mail")
+
+        let week = DateInterval(start: start - 86_400 * 3, end: start + 86_400 * 4)
+        let hours = try await store.systemSeries(week)
+        #expect(hours.count == 2)
+        let wattHours = hours.reduce(0) { $0 + ($1.power ?? 0) * Double($1.powerMinutes) / 60 }
+        #expect(abs(wattHours - 24) < 0.0001)
+        let apps = try await store.topApps(week, by: .energy)
+        #expect(abs((apps.first?.energyWattHours ?? 0) - 6) < 0.0001)
+        #expect(abs((apps.first?.energyAverage ?? 0) - 3) < 0.0001)
+    }
+
+    @Test func leavesTablesEarlierBuildsWriteUnchanged() async throws {
+        // Builds from before power was recorded insert into these tables by position.
+        let store = try temporaryStore()
+        let db = try SQLiteConnection(path: store.url.path)
+        for table in ["system_minutes", "system_hours"] {
+            let columns = try db.prepare("SELECT COUNT(*) FROM pragma_table_info('\(table)')").query { $0.int(0) }
+            #expect(columns == [11])
+        }
     }
 }

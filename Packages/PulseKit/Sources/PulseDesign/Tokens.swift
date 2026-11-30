@@ -115,7 +115,7 @@ public enum MetricKind: String, CaseIterable, Sendable {
         case .memory: "Memory"
         case .disk: "Disk"
         case .network: "Network"
-        case .energy: "Energy"
+        case .energy: "Power"
         }
     }
 
@@ -146,7 +146,7 @@ public enum MetricKind: String, CaseIterable, Sendable {
         case .memory: "Memory in use by apps, the system and compressed data. Cached files are not counted because macOS frees them instantly."
         case .disk: "Free space on your startup disk."
         case .network: "Data sent and received over Wi-Fi and Ethernet right now."
-        case .energy: "Estimated power used, from macOS's own energy accounting."
+        case .energy: "Power in watts. For the whole Mac it is measured by the battery's power meter; for each app it is macOS's own estimate."
         }
     }
 }

@@ -134,7 +134,9 @@ struct MenuBarPanel: View {
         if let battery = system.battery {
             parts.append("Battery \(Int((battery.level * 100).rounded()))%\(battery.isCharging ? " charging" : "")")
         }
-        parts.append("Thermal \(system.thermal.label.lowercased())")
+        if let power = system.power { parts.append(PulseFormat.power(power)) }
+        // Temperature only earns space when it's worth knowing about.
+        if system.thermal != .nominal { parts.append("Thermal \(system.thermal.label.lowercased())") }
         return parts.joined(separator: "  ·  ")
     }
 

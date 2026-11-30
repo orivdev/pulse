@@ -10,7 +10,7 @@ public actor Sampler {
         var cpuNanoseconds: UInt64
         var diskRead: UInt64
         var diskWrite: UInt64
-        var billedEnergy: UInt64
+        var energy: UInt64
     }
 
     private struct BundleInfo {
@@ -58,6 +58,8 @@ public actor Sampler {
         var bundlePath: String?
         var groupKey: String
         var restriction: ControlRestriction
+        var detail: String?
+        var workingDirectory: String?
     }
 
     private var identities: [ProcessKey: Identity] = [:]
@@ -74,6 +76,10 @@ public actor Sampler {
     private var cachedDisk: DiskStats?
     private var cachedDiskDate = Date.distantPast
     private var cachedBattery: BatteryStats?
+    private var cachedHealth: BatteryHealth?
+    private var powerMeter = PowerMeter()
+    private var cachedPower: Double?
+    private var lastPowerRead = Date.distantPast
 
     private let currentUID = getuid()
     private let ownPID = getpid()
@@ -89,6 +95,8 @@ public actor Sampler {
     /// Forget previous counters, e.g. after the Mac wakes from sleep.
     public func reset() {
         previous.removeAll()
+        powerMeter = PowerMeter()
+        lastPowerRead = .distantPast
         previousUptime = nil
         system.reset()
         lightSystem.reset()
@@ -158,7 +166,7 @@ public actor Sampler {
             var cpu = 0.0, read = 0.0, write = 0.0, energy = 0.0
             if let usage {
                 current[key] = Previous(cpuNanoseconds: usage.cpuNanoseconds, diskRead: usage.diskRead,
-                                        diskWrite: usage.diskWrite, billedEnergy: usage.billedEnergy)
+                                        diskWrite: usage.diskWrite, energy: usage.energy)
                 if !isBaseline, let old = previous[key], elapsedNanoseconds > 0 {
                     let seconds = elapsedNanoseconds / 1e9
                     if usage.cpuNanoseconds >= old.cpuNanoseconds {
@@ -166,8 +174,8 @@ public actor Sampler {
                     }
                     if usage.diskRead >= old.diskRead { read = Double(usage.diskRead - old.diskRead) / seconds }
                     if usage.diskWrite >= old.diskWrite { write = Double(usage.diskWrite - old.diskWrite) / seconds }
-                    if usage.billedEnergy >= old.billedEnergy {
-                        energy = Double(usage.billedEnergy - old.billedEnergy) / 1e9 / seconds
+                    if usage.energy >= old.energy {
+                        energy = Double(usage.energy - old.energy) / 1e9 / seconds
                     }
                 }
             }
@@ -230,7 +238,8 @@ public actor Sampler {
                 kind: kind, appKey: groupKey, appName: groupName, isAccessible: usage != nil,
                 cpuPercent: cpu, cpuTime: Double(usage?.cpuNanoseconds ?? 0) / 1e9,
                 memoryBytes: usage?.footprint ?? 0, threadCount: threads,
-                diskReadRate: read, diskWriteRate: write, energyRate: energy, restriction: restriction
+                diskReadRate: read, diskWriteRate: write, energyRate: energy, restriction: restriction,
+                detail: identity.detail, workingDirectory: identity.workingDirectory
             ))
         }
         previous = current
@@ -256,6 +265,12 @@ public actor Sampler {
         // Disk capacity and battery change slowly; refresh them every few samples.
         if slowTick % 12 == 0 {
             cachedBattery = SystemProbe.battery()
+            cachedHealth = cachedBattery == nil ? nil : BatteryRegistry.health()
+        }
+        // The power meter refreshes about once a minute, so reading it more often than this gains nothing.
+        if now.timeIntervalSince(lastPowerRead) >= 10 {
+            cachedPower = powerMeter.read()
+            lastPowerRead = now
         }
         if forDisplay, now.timeIntervalSince(cachedDiskDate) >= 60 {
             cachedDisk = SystemProbe.disk()
@@ -264,6 +279,8 @@ public actor Sampler {
         slowTick &+= 1
         system.disk = cachedDisk
         system.battery = cachedBattery
+        system.batteryHealth = cachedHealth
+        system.power = cachedPower
         system.processCount = raw.count
         system.threadCount = totalThreads
 
@@ -288,8 +305,18 @@ public actor Sampler {
             ?? AppAttribution.executableKey(path: path, name: name)
         let restriction = ProcessGuard.restriction(pid: process.pid, uid: process.uid, name: name,
                                                    currentUID: currentUID, ownPID: ownPID)
+        // Command lines are only readable for the user's own processes; read once per process.
+        var detail: String?
+        var workingDirectory: String?
+        // macOS's own agents and daemons are skipped: their arguments ("agent", "daemon") say nothing useful.
+        if process.uid == currentUID, process.pid != ownPID, !AppAttribution.isSystemPath(path),
+           let arguments = ProcessDetails.arguments(of: process.pid) {
+            let isInAppBundle = path.map { AppAttribution.outermostAppBundle(in: $0) != nil } ?? false
+            detail = ProcessDetails.describe(arguments: arguments, isInAppBundle: isInAppBundle)
+            if !isInAppBundle { workingDirectory = ProcessDetails.workingDirectory(of: process.pid) }
+        }
         return Identity(path: path, name: name, isSystemPath: AppAttribution.isSystemPath(path), bundlePath: bundlePath,
-                        groupKey: groupKey, restriction: restriction)
+                        groupKey: groupKey, restriction: restriction, detail: detail, workingDirectory: workingDirectory)
     }
 
     private func bundleInfo(at path: String) -> BundleInfo {

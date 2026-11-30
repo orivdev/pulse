@@ -27,6 +27,7 @@ struct RootView: View {
             switch model.section ?? .overview {
             case .overview: OverviewView()
             case .activity: ActivityView()
+            case .power: PowerView()
             case .history: HistoryView()
             case .insights: InsightsView()
             }

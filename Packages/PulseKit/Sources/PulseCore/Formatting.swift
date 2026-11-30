@@ -36,6 +36,14 @@ public enum PulseFormat {
         return watts.formatted(.number.precision(.fractionLength(1))) + " W"
     }
 
+    /// Energy in watt-hours: "850 mWh", "12.4 Wh", "1.2 kWh".
+    public static func energy(_ wattHours: Double) -> String {
+        if wattHours <= 0.0005 { return "0 Wh" }
+        if wattHours < 1 { return Int((wattHours * 1000).rounded()).formatted() + " mWh" }
+        if wattHours >= 1000 { return (wattHours / 1000).formatted(.number.precision(.fractionLength(1))) + " kWh" }
+        return wattHours.formatted(.number.precision(.fractionLength(wattHours < 100 ? 1 : 0))) + " Wh"
+    }
+
     /// Gigabytes for chart axes, so ticks land on round numbers ("4 GB", "8 GB").
     public static let bytesPerGigabyte = 1_073_741_824.0
 

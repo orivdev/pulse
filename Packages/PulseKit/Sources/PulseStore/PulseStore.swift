@@ -9,6 +9,15 @@ public struct SystemPoint: Sendable, Identifiable, Hashable {
     public let memoryUsed: Double
     public let memoryTotal: Double
     public let pressure: MemoryPressure
+    /// Whole-Mac power in watts (measured), nil when it wasn't recorded.
+    public var power: Double? = nil
+    public var powerMax: Double? = nil
+    /// Minutes this point's power average covers (1 for a minute row, up to 60 for an hour).
+    public var powerMinutes: Int = 0
+    /// Estimated power of all apps, in watts.
+    public var appPower: Double = 0
+    public var batteryLevel: Double? = nil
+    public var onBattery = false
 }
 
 public struct AppPoint: Sendable, Identifiable, Hashable {
@@ -18,6 +27,8 @@ public struct AppPoint: Sendable, Identifiable, Hashable {
     public let cpuMax: Double
     public let memoryAverage: Double
     public let memoryMax: Double
+    /// Estimated power in watts.
+    public var energy: Double = 0
 }
 
 public struct AppUsageSummary: Sendable, Identifiable, Hashable {
@@ -34,11 +45,18 @@ public struct AppUsageSummary: Sendable, Identifiable, Hashable {
     public let energyAverage: Double
     /// Minutes in which the app was recorded.
     public let activeMinutes: Int
+    /// Estimated energy used over the period, in watt-hours.
+    public var energyWattHours: Double = 0
 
     /// Average CPU while the app was running, as percent of one core.
     public var cpuAverageWhileActive: Double {
         activeMinutes == 0 ? 0 : cpuSeconds / Double(activeMinutes * 60) * 100
     }
+}
+
+/// How `topApps` ranks apps.
+public enum AppRanking: Sendable {
+    case cpuTime, energy
 }
 
 public struct StoredEvent: Sendable, Identifiable, Hashable {
@@ -113,12 +131,31 @@ public actor PulseStore {
         CREATE TABLE IF NOT EXISTS system_hours (
             ts INTEGER PRIMARY KEY, cpu_avg REAL, cpu_max REAL, mem_used_avg REAL, mem_used_max REAL,
             mem_total REAL, pressure_max INTEGER, swap_used REAL, net_in REAL, net_out REAL, samples INTEGER);
+        -- Power lives in its own tables, so builds from before it was recorded can still write history.
+        CREATE TABLE IF NOT EXISTS power_minutes (
+            ts INTEGER PRIMARY KEY, power_avg REAL, power_max REAL, app_power REAL, battery_level REAL,
+            on_battery INTEGER);
+        CREATE TABLE IF NOT EXISTS power_hours (
+            ts INTEGER PRIMARY KEY, power_avg REAL, power_max REAL, app_power REAL, battery_level REAL,
+            on_battery INTEGER, power_minutes INTEGER);
         CREATE TABLE IF NOT EXISTS events (
             id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
             app_key TEXT, title TEXT NOT NULL, message TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS events_by_time ON events (ts);
         """)
         try Self.mergeAppKeysIntoBundleIDs(db)
+        try Self.clearMisreadEnergy(db)
+    }
+
+    /// Builds before December 2026 read a kernel energy counter that stays at zero for most work, so
+    /// their per-app energy is far too low. Those figures are cleared once rather than mixed with correct ones.
+    private static func clearMisreadEnergy(_ db: SQLiteConnection) throws {
+        let done = try db.prepare("SELECT value FROM meta WHERE key = 'energy_counter'").query { $0.text(0) }.first ?? nil
+        guard done == nil else { return }
+        try db.transaction {
+            try db.execute("UPDATE app_minutes SET energy = 0; UPDATE app_hours SET energy = 0;")
+            try db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('energy_counter', 'energy_nj')")
+        }
     }
 
     /// Early builds keyed apps by bundle path; apps are now keyed by bundle ID so history survives
@@ -207,6 +244,13 @@ public actor PulseStore {
                       .double(sys.memoryUsedAverage), .double(sys.memoryUsedMax), .double(sys.memoryTotal),
                       .int(Int64(sys.pressureMax.rawValue)), .double(sys.swapUsed), .double(sys.networkIn),
                       .double(sys.networkOut), .int(Int64(sys.samples))])
+            try db.prepare("""
+            INSERT OR REPLACE INTO power_minutes (ts, power_avg, power_max, app_power, battery_level, on_battery)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """).run([.int(record.minute), sys.powerAverage.map(Statement.Value.double) ?? .null,
+                      sys.powerMax.map(Statement.Value.double) ?? .null, .double(sys.appPower),
+                      sys.batteryLevel.map(Statement.Value.double) ?? .null,
+                      sys.onBattery.map { .int($0 ? 1 : 0) } ?? .null])
         }
     }
 
@@ -235,10 +279,16 @@ public actor PulseStore {
             """).run(range)
             try db.prepare("""
             INSERT OR REPLACE INTO system_hours
+            (ts, cpu_avg, cpu_max, mem_used_avg, mem_used_max, mem_total, pressure_max, swap_used, net_in, net_out, samples)
             SELECT ?1, AVG(cpu_avg), MAX(cpu_max),
                    AVG(mem_used_avg), MAX(mem_used_max), MAX(mem_total),
                    MAX(pressure_max), MAX(swap_used), AVG(net_in), AVG(net_out), SUM(samples)
             FROM system_minutes WHERE ts >= ?1 AND ts < ?2 HAVING COUNT(*) > 0
+            """).run(range)
+            try db.prepare("""
+            INSERT OR REPLACE INTO power_hours
+            SELECT ?1, AVG(power_avg), MAX(power_max), AVG(app_power), AVG(battery_level), MAX(on_battery), COUNT(power_avg)
+            FROM power_minutes WHERE ts >= ?1 AND ts < ?2 HAVING COUNT(*) > 0
             """).run(range)
             hour += 3600
         }
@@ -252,6 +302,8 @@ public actor PulseStore {
         try db.prepare("DELETE FROM system_minutes WHERE ts < ?").run([.int(Int64(current - retention.minutes))])
         try db.prepare("DELETE FROM app_hours WHERE ts < ?").run([.int(Int64(current - retention.hours))])
         try db.prepare("DELETE FROM system_hours WHERE ts < ?").run([.int(Int64(current - retention.hours))])
+        try db.prepare("DELETE FROM power_minutes WHERE ts < ?").run([.int(Int64(current - retention.minutes))])
+        try db.prepare("DELETE FROM power_hours WHERE ts < ?").run([.int(Int64(current - retention.hours))])
         try db.prepare("DELETE FROM events WHERE ts < ?").run([.int(Int64(current - retention.events))])
         try db.execute("DELETE FROM apps WHERE app_key NOT IN (SELECT app_key FROM app_hours) AND app_key NOT IN (SELECT app_key FROM app_minutes)")
         writtenApps = [:]
@@ -266,7 +318,8 @@ public actor PulseStore {
     /// Permanently deletes all recorded history on this Mac.
     public func deleteAll() throws {
         try db.transaction {
-            for table in ["apps", "app_minutes", "app_hours", "system_minutes", "system_hours", "events", "meta"] {
+            for table in ["apps", "app_minutes", "app_hours", "system_minutes", "system_hours", "power_minutes", "power_hours",
+                          "events", "meta"] {
                 try db.execute("DELETE FROM \(table)")
             }
         }
@@ -280,40 +333,52 @@ public actor PulseStore {
     private func usesMinutes(_ interval: DateInterval) -> Bool { interval.duration <= retention.minutes }
 
     public func systemSeries(_ interval: DateInterval) throws -> [SystemPoint] {
-        let table = usesMinutes(interval) ? "system_minutes" : "system_hours"
+        let minutes = usesMinutes(interval)
+        let table = minutes ? "system_minutes" : "system_hours"
+        let power = minutes ? "power_minutes" : "power_hours"
+        let powerMinutes = minutes ? "(p.power_avg IS NOT NULL)" : "p.power_minutes"
         return try db.prepare("""
-        SELECT ts, cpu_avg, cpu_max, mem_used_avg, mem_total, pressure_max FROM \(table)
-        WHERE ts >= ? AND ts <= ? ORDER BY ts
+        SELECT s.ts, s.cpu_avg, s.cpu_max, s.mem_used_avg, s.mem_total, s.pressure_max,
+               p.power_avg, p.power_max, IFNULL(\(powerMinutes), 0), IFNULL(p.app_power, 0), p.battery_level, IFNULL(p.on_battery, 0)
+        FROM \(table) s LEFT JOIN \(power) p ON p.ts = s.ts
+        WHERE s.ts >= ? AND s.ts <= ? ORDER BY s.ts
         """).query(range(interval)) { row in
             SystemPoint(date: Date(timeIntervalSince1970: TimeInterval(row.int(0))), cpuAverage: row.double(1),
                         cpuMax: row.double(2), memoryUsed: row.double(3), memoryTotal: row.double(4),
-                        pressure: MemoryPressure(rawValue: Int(row.int(5))) ?? .normal)
+                        pressure: MemoryPressure(rawValue: Int(row.int(5))) ?? .normal,
+                        power: row.optionalDouble(6), powerMax: row.optionalDouble(7), powerMinutes: Int(row.int(8)),
+                        appPower: row.double(9), batteryLevel: row.optionalDouble(10), onBattery: row.int(11) != 0)
         }
     }
 
     public func appSeries(appKey: String, _ interval: DateInterval) throws -> [AppPoint] {
         let table = usesMinutes(interval) ? "app_minutes" : "app_hours"
         return try db.prepare("""
-        SELECT ts, cpu_avg, cpu_max, mem_avg, mem_max FROM \(table)
+        SELECT ts, cpu_avg, cpu_max, mem_avg, mem_max, energy FROM \(table)
         WHERE app_key = ? AND ts >= ? AND ts <= ? ORDER BY ts
         """).query([.text(appKey)] + range(interval)) { row in
             AppPoint(date: Date(timeIntervalSince1970: TimeInterval(row.int(0))), cpuAverage: row.double(1),
-                     cpuMax: row.double(2), memoryAverage: row.double(3), memoryMax: row.double(4))
+                     cpuMax: row.double(2), memoryAverage: row.double(3), memoryMax: row.double(4),
+                     energy: row.double(5))
         }
     }
 
-    public func topApps(_ interval: DateInterval, limit: Int = 50) throws -> [AppUsageSummary] {
+    public func topApps(_ interval: DateInterval, limit: Int = 50, by ranking: AppRanking = .cpuTime) throws -> [AppUsageSummary] {
         let minutes = usesMinutes(interval)
         let table = minutes ? "app_minutes" : "app_hours"
         let active = minutes ? "COUNT(*)" : "SUM(m.minutes)"
         // Each minute counts equally; an hourly row counts for the minutes it covers.
         let memory = minutes ? "AVG(m.mem_avg)" : "SUM(m.mem_avg * m.minutes) / SUM(m.minutes)"
+        let energy = minutes ? "AVG(m.energy)" : "SUM(m.energy * m.minutes) / SUM(m.minutes)"
+        // Watts averaged over a minute, times one minute, is 1/60 of a watt-hour.
+        let wattHours = minutes ? "SUM(m.energy) / 60.0" : "SUM(m.energy * m.minutes) / 60.0"
+        let order = ranking == .cpuTime ? "SUM(m.cpu_seconds)" : wattHours
         return try db.prepare("""
         SELECT m.app_key, a.name, a.bundle_id, a.bundle_path, a.kind, SUM(m.cpu_seconds), MAX(m.cpu_max),
-               \(memory), MAX(m.mem_max), AVG(m.energy), \(active)
+               \(memory), MAX(m.mem_max), \(energy), \(active), \(wattHours)
         FROM \(table) m JOIN apps a ON a.app_key = m.app_key
         WHERE m.ts >= ? AND m.ts <= ?
-        GROUP BY m.app_key ORDER BY SUM(m.cpu_seconds) DESC LIMIT ?
+        GROUP BY m.app_key ORDER BY \(order) DESC LIMIT ?
         """).query(range(interval) + [.int(Int64(limit))], row: Self.summary)
     }
 
@@ -323,7 +388,7 @@ public actor PulseStore {
         let minute = Int64(date.timeIntervalSince1970) / 60 * 60
         return try db.prepare("""
         SELECT m.app_key, a.name, a.bundle_id, a.bundle_path, a.kind, m.cpu_seconds, m.cpu_max,
-               m.mem_avg, m.mem_max, m.energy, 1
+               m.mem_avg, m.mem_max, m.energy, 1, m.energy / 60.0
         FROM app_minutes m JOIN apps a ON a.app_key = m.app_key
         WHERE m.ts = ? ORDER BY m.cpu_avg DESC LIMIT ?
         """).query([.int(minute), .int(Int64(limit))], row: Self.summary)
@@ -376,6 +441,7 @@ public actor PulseStore {
         AppUsageSummary(appKey: row.text(0) ?? "", name: row.text(1) ?? "", bundleID: row.text(2),
                         bundlePath: row.text(3), kind: ProcessKind(rawValue: row.text(4) ?? "") ?? .background,
                         cpuSeconds: row.double(5), cpuMax: row.double(6), memoryAverage: row.double(7),
-                        memoryMax: row.double(8), energyAverage: row.double(9), activeMinutes: Int(row.double(10)))
+                        memoryMax: row.double(8), energyAverage: row.double(9), activeMinutes: Int(row.double(10)),
+                        energyWattHours: row.double(11))
     }
 }

@@ -76,12 +76,17 @@ public struct ProcessSample: Identifiable, Hashable, Sendable {
     /// Estimated power in watts, from the kernel's energy accounting.
     public let energyRate: Double
     public let restriction: ControlRestriction
+    /// What the process is doing, e.g. "Renderer", "Network" or "node vite dev" (see `ProcessDetails`).
+    public let detail: String?
+    /// The folder a command is running in, for processes outside app bundles.
+    public let workingDirectory: String?
 
     public init(
         key: ProcessKey, parentPID: Int32, name: String, path: String?, uid: UInt32, userName: String,
         startDate: Date, kind: ProcessKind, appKey: String, appName: String, isAccessible: Bool,
         cpuPercent: Double, cpuTime: TimeInterval, memoryBytes: UInt64, threadCount: Int,
-        diskReadRate: Double, diskWriteRate: Double, energyRate: Double, restriction: ControlRestriction
+        diskReadRate: Double, diskWriteRate: Double, energyRate: Double, restriction: ControlRestriction,
+        detail: String? = nil, workingDirectory: String? = nil
     ) {
         self.key = key
         self.parentPID = parentPID
@@ -102,6 +107,8 @@ public struct ProcessSample: Identifiable, Hashable, Sendable {
         self.diskWriteRate = diskWriteRate
         self.energyRate = energyRate
         self.restriction = restriction
+        self.detail = detail
+        self.workingDirectory = workingDirectory
     }
 }
 
@@ -253,6 +260,10 @@ public struct SystemStats: Hashable, Sendable {
     public var cpu = CPUStats()
     public var memory = MemoryStats()
     public var battery: BatteryStats?
+    /// Battery condition and the connected charger (MacBooks).
+    public var batteryHealth: BatteryHealth?
+    /// Whole-Mac power in watts, measured by the battery's power meter. Nil on Macs without one.
+    public var power: Double?
     public var thermal: ThermalLevel = .nominal
     public var disk: DiskStats?
     public var networkInRate: Double = 0

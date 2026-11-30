@@ -5,7 +5,7 @@ import PulseStore
 import SwiftUI
 
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case overview, activity, history, insights
+    case overview, activity, power, history, insights
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "Overview"
         case .activity: "Activity"
+        case .power: "Power"
         case .history: "History"
         case .insights: "Insights"
         }
@@ -22,6 +23,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         switch self {
         case .overview: "gauge.with.dots.needle.33percent"
         case .activity: "square.grid.2x2"
+        case .power: "bolt"
         case .history: "clock.arrow.circlepath"
         case .insights: "stethoscope"
         }
@@ -44,6 +46,8 @@ struct LivePoint: Identifiable, Hashable {
     let networkIn: Double
     /// Estimated power of all readable apps, in watts.
     let energy: Double
+    /// Whole-Mac power in watts from the battery's power meter, when the Mac has one.
+    let power: Double?
 }
 
 /// The two numbers in the menu bar, compared at display precision to avoid needless redraws.
@@ -130,6 +134,7 @@ final class PulseModel {
     @ObservationIgnored private var lastFullScan: ContinuousClock.Instant?
     /// Total app energy from the latest full scan; light readings reuse it.
     @ObservationIgnored private var lastEnergy = 0.0
+    @ObservationIgnored private var lastPower: Double?
     @ObservationIgnored private var lastScanWasForDisplay = false
     /// Finished minutes not yet written. Written in batches while no Pulse UI is visible.
     @ObservationIgnored private var pendingMinutes: [MinuteRecord] = []
@@ -268,6 +273,7 @@ final class PulseModel {
         updateMenuBar(cpu: snapshot.system.cpu.total, memoryFraction: snapshot.system.memory.usedFraction)
         if !snapshot.isBaseline {
             lastEnergy = snapshot.apps.reduce(0) { $0 + $1.energyRate }
+            lastPower = snapshot.system.power
             appendLive(date: snapshot.date, system: snapshot.system)
             appendAppLive(snapshot)
         }
@@ -338,7 +344,8 @@ final class PulseModel {
 
     private func appendLive(date: Date, system: SystemStats) {
         live.append(LivePoint(date: date, cpu: system.cpu.total, memoryFraction: system.memory.usedFraction,
-                              networkIn: system.networkInRate, energy: lastEnergy))
+                              networkIn: system.networkInRate, energy: lastEnergy,
+                              power: lastPower))
         let cutoff = date.addingTimeInterval(-Self.liveWindow)
         if let first = live.firstIndex(where: { $0.date >= cutoff }), first > 0 { live.removeFirst(first) }
     }

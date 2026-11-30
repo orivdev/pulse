@@ -32,6 +32,13 @@ public struct SystemMinute: Sendable, Equatable {
     public var networkIn: Double
     public var networkOut: Double
     public var samples: Int
+    /// Whole-Mac power in watts from the battery's power meter; nil on Macs without one.
+    public var powerAverage: Double? = nil
+    public var powerMax: Double? = nil
+    /// Sum of every app's estimated power, in watts.
+    public var appPower: Double = 0
+    public var batteryLevel: Double? = nil
+    public var onBattery: Bool? = nil
 }
 
 public struct MinuteRecord: Sendable {
@@ -56,6 +63,7 @@ public struct MinuteAggregator: Sendable {
     /// Seconds covered by the samples folded into each app's row, and into the system row.
     private var appSeconds: [String: Double] = [:]
     private var systemSeconds = 0.0
+    private var powerSeconds = 0.0
 
     public init() {}
 
@@ -105,6 +113,16 @@ public struct MinuteAggregator: Sendable {
         sys.swapUsed = Double(stats.memory.swapUsed)
         sys.networkIn += stats.networkInRate * weight
         sys.networkOut += stats.networkOutRate * weight
+        sys.appPower += snapshot.apps.reduce(0) { $0 + $1.energyRate } * weight
+        if let power = stats.power {
+            sys.powerAverage = (sys.powerAverage ?? 0) + power * weight
+            sys.powerMax = max(sys.powerMax ?? 0, power)
+            powerSeconds += weight
+        }
+        if let battery = stats.battery {
+            sys.batteryLevel = battery.level
+            sys.onBattery = !battery.isOnACPower
+        }
         sys.samples += 1
         system = sys
         systemSeconds += weight
@@ -115,12 +133,14 @@ public struct MinuteAggregator: Sendable {
     public mutating func flush() -> MinuteRecord? {
         let appSeconds = appSeconds
         let systemSeconds = systemSeconds
+        let powerSeconds = powerSeconds
         defer {
             apps = [:]
             system = nil
             minute = nil
             self.appSeconds = [:]
             self.systemSeconds = 0
+            self.powerSeconds = 0
         }
         guard let minute, let system, system.samples > 0 else { return nil }
         let rows = apps.values.compactMap { row -> AppMinute? in
@@ -140,6 +160,8 @@ public struct MinuteAggregator: Sendable {
         sys.memoryUsedAverage /= count
         sys.networkIn /= count
         sys.networkOut /= count
+        sys.appPower /= count
+        if let power = sys.powerAverage { sys.powerAverage = power / max(powerSeconds, 0.001) }
         return MinuteRecord(minute: minute, apps: rows, system: sys)
     }
 }

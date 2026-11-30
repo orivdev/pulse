@@ -7,7 +7,6 @@ import SwiftUI
 struct InsightsView: View {
     @Environment(PulseModel.self) private var model
     @State private var startupItems: [StartupItem] = []
-    @State private var energyToday: [AppUsageSummary] = []
 
     var body: some View {
         let system = model.snapshot.system
@@ -22,50 +21,19 @@ struct InsightsView: View {
                     }
                 }
 
-                HStack(alignment: .top, spacing: PulseSpacing.medium) {
-                    PulseCard {
-                        VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                            SectionHeader("Memory") {
-                                StatusBadge(StatusLevel(pressure: system.memory.pressure),
-                                            text: "Pressure \(system.memory.pressure.label.lowercased())")
-                            }
-                            Text(memoryAdvice(system.memory))
-                                .font(PulseType.detail)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            MemoryCompositionBar(memory: system.memory, showsLegend: true, height: 10)
-                            Text("Largest apps").font(PulseType.sectionLabel).foregroundStyle(.secondary)
-                            AppRankingList(apps: RankMetric.memory.top(model.snapshot.apps, limit: 5), metric: .memory)
+                PulseCard {
+                    VStack(alignment: .leading, spacing: PulseSpacing.medium) {
+                        SectionHeader("Memory") {
+                            StatusBadge(StatusLevel(pressure: system.memory.pressure),
+                                        text: "Pressure \(system.memory.pressure.label.lowercased())")
                         }
-                    }
-                    PulseCard {
-                        VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                            SectionHeader("Energy", subtitle: "Apps that drain the battery or keep the Mac busy")
-                            let now = RankMetric.energy.top(model.snapshot.apps.filter { $0.energyRate >= 0.001 }, limit: 5)
-                            if now.isEmpty {
-                                Text("No app is using noticeable energy right now.").font(PulseType.detail).foregroundStyle(.secondary)
-                            } else {
-                                AppRankingList(apps: now, metric: .energy)
-                            }
-                            if !energyToday.isEmpty {
-                                Divider()
-                                Text("Last 24 hours, average while running").font(PulseType.sectionLabel).foregroundStyle(.secondary)
-                                let top = energyToday.first?.energyAverage ?? 1
-                                ForEach(energyToday) { app in
-                                    HStack(spacing: PulseSpacing.small) {
-                                        AppIconView(bundlePath: app.bundlePath, kind: app.kind)
-                                        Text(app.name).lineLimit(1)
-                                        Spacer()
-                                        UsageBar(fraction: app.energyAverage / max(top, 0.0001), color: MetricKind.energy.color)
-                                            .frame(width: PulseLayout.inlineBarWidth)
-                                        Text(PulseFormat.power(app.energyAverage)).font(PulseType.metricInline)
-                                            .foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
-                                    }
-                                    .contentShape(Rectangle())
-                                    .onTapGesture { model.showApp(app.appKey) }
-                                }
-                            }
-                        }
+                        Text(memoryAdvice(system.memory))
+                            .font(PulseType.detail)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        MemoryCompositionBar(memory: system.memory, showsLegend: true, height: 10)
+                        Text("Largest apps").font(PulseType.sectionLabel).foregroundStyle(.secondary)
+                        AppRankingList(apps: RankMetric.memory.top(model.snapshot.apps, limit: 5), metric: .memory)
                     }
                 }
 
@@ -94,11 +62,6 @@ struct InsightsView: View {
         .navigationTitle("Insights")
         .task {
             startupItems = await Task.detached { StartupItemScanner.scan() }.value
-        }
-        .task(id: model.historyRevision) {
-            let now = Date()
-            let rows = (try? await model.store?.topApps(DateInterval(start: now.addingTimeInterval(-86_400), end: now), limit: 200)) ?? []
-            energyToday = Array(rows.filter { $0.energyAverage > 0.05 }.sorted { $0.energyAverage > $1.energyAverage }.prefix(5))
         }
     }
 

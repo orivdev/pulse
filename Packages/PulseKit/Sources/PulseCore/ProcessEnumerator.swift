@@ -42,7 +42,7 @@ struct RawUsage: Sendable {
     let diskRead: UInt64
     let diskWrite: UInt64
     /// Nanojoules.
-    let billedEnergy: UInt64
+    let energy: UInt64
 }
 
 enum ProcessEnumerator {
@@ -94,10 +94,10 @@ enum ProcessEnumerator {
     }
 
     static func usage(of pid: Int32) -> RawUsage? {
-        var info = rusage_info_v4()
+        var info = rusage_info_v6()
         let result = withUnsafeMutablePointer(to: &info) { pointer in
             pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-                proc_pid_rusage(pid, RUSAGE_INFO_V4, $0)
+                proc_pid_rusage(pid, RUSAGE_INFO_V6, $0)
             }
         }
         guard result == 0 else { return nil }
@@ -107,7 +107,7 @@ enum ProcessEnumerator {
             footprint: info.ri_phys_footprint,
             diskRead: info.ri_diskio_bytesread,
             diskWrite: info.ri_diskio_byteswritten,
-            billedEnergy: info.ri_billed_energy
+            energy: info.ri_energy_nj
         )
     }
 
