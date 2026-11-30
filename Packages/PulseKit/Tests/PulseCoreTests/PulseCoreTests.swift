@@ -231,12 +231,6 @@ import Testing
     }
 }
 
-@Suite struct PrivacyTests {
-    @Test func testProcessHasNoInternetSockets() {
-        #expect(PrivacyInspector.socketSummary().internet == 0)
-    }
-}
-
 @Suite struct ProcessDetailsTests {
     @Test func namesChromiumAndElectronHelpers() {
         #expect(ProcessDetails.describe(arguments: ["Helper", "--type=renderer", "--lang=en"], isInAppBundle: true) == "Renderer")
@@ -309,7 +303,13 @@ import Testing
     }
 }
 
-@Suite struct ConnectionListTests {
+/// Socket tests run one after the other: one opens a socket that the other must not see.
+@Suite(.serialized) struct SocketTests {
+    @Test func testProcessHasNoInternetSockets() {
+        #expect(PrivacyInspector.socketSummary().internet == 0)
+    }
+
+
     @Test func reportsRemoteAddressOfOwnSockets() throws {
         // Connecting a UDP socket sends nothing; it only records the remote address.
         let descriptor = socket(AF_INET, SOCK_DGRAM, 0)
