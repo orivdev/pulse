@@ -328,3 +328,41 @@ import Testing
     }
 }
 
+
+@Suite struct BrowserSitesTests {
+    @Test func readsTheListOrivWrites() throws {
+        let data = Data(#"{"processes":[{"pid":42,"sites":["github.com","youtube.com"]},{"pid":7,"sites":["apple.com"]}],"version":1}"#.utf8)
+        let sites = try #require(BrowserSites.parse(data))
+        #expect(sites == [42: ["github.com", "youtube.com"], 7: ["apple.com"]])
+    }
+
+    @Test func refusesAnythingButHostNames() throws {
+        let data = Data(#"{"version":1,"processes":[{"pid":1,"sites":["ok.example","<b>bold</b>","a b","x/y",""]},{"pid":-3,"sites":["neg.example"]}]}"#.utf8)
+        #expect(try #require(BrowserSites.parse(data)) == [1: ["ok.example"]])
+        #expect(BrowserSites.parse(Data(#"{"version":2,"processes":[]}"#.utf8)) == nil)
+        #expect(BrowserSites.parse(Data("not json".utf8)) == nil)
+    }
+
+    @Test func labelsShowTwoSitesAndACount() {
+        #expect(BrowserSites.label(["github.com"]) == "github.com")
+        #expect(BrowserSites.label(["a.com", "b.com"]) == "a.com, b.com")
+        #expect(BrowserSites.label(["a.com", "b.com", "c.com", "d.com"]) == "a.com, b.com +2")
+    }
+
+    @Test func readsFromTheAppsContainerAndNoticesChanges() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("pulse-sites-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let file = home.appendingPathComponent("Library/Containers/dev.example.browser/" + BrowserSites.relativePath)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var reader = BrowserSites(home: home.path)
+        #expect(reader.sites(forBundleID: "dev.example.browser") == nil)
+        try Data(#"{"version":1,"processes":[{"pid":5,"sites":["one.example"]}]}"#.utf8).write(to: file)
+        #expect(reader.sites(forBundleID: "dev.example.browser") == [5: ["one.example"]])
+        try Data(#"{"version":1,"processes":[{"pid":5,"sites":["two.example"]}]}"#.utf8).write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(5)], ofItemAtPath: file.path)
+        #expect(reader.sites(forBundleID: "dev.example.browser") == [5: ["two.example"]])
+        #expect(reader.sites(forBundleID: "../dev.example.browser") == nil)
+        try FileManager.default.removeItem(at: file)
+        #expect(reader.sites(forBundleID: "dev.example.browser") == nil)
+    }
+}

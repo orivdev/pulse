@@ -71,6 +71,7 @@ public actor Sampler {
     /// shorten the interval the next full snapshot's system figures cover.
     private var lightSystem: SystemSampler
     private var bundles: [String: BundleInfo] = [:]
+    private var browserSites = BrowserSites()
     private var userNames: [UInt32: String] = [:]
     private var slowTick = 0
     private var cachedDisk: DiskStats?
@@ -146,6 +147,8 @@ public actor Sampler {
         liveIdentities.reserveCapacity(raw.count)
 
         var current: [ProcessKey: Previous] = [:]
+        // Sites shared by a browser (Oriv) for its content processes, read once per app per sample.
+        var sharedSites: [String: [Int32: [String]]?] = [:]
         var processes: [ProcessSample] = []
         processes.reserveCapacity(raw.count)
         var groups: [String: Group] = [:]
@@ -231,6 +234,12 @@ public actor Sampler {
             }
             groups[groupKey] = group
 
+            var detail = identity.detail
+            if forDisplay, name == BrowserSites.webContentName, let bundleID {
+                if sharedSites[bundleID] == nil { sharedSites[bundleID] = .some(browserSites.sites(forBundleID: bundleID)) }
+                if let sites = sharedSites[bundleID]??[process.pid] { detail = BrowserSites.label(sites) }
+            }
+
             processes.append(ProcessSample(
                 key: key, parentPID: process.parentPID, name: name, path: path, uid: process.uid,
                 userName: userName(for: process.uid),
@@ -239,7 +248,7 @@ public actor Sampler {
                 cpuPercent: cpu, cpuTime: Double(usage?.cpuNanoseconds ?? 0) / 1e9,
                 memoryBytes: usage?.footprint ?? 0, threadCount: threads,
                 diskReadRate: read, diskWriteRate: write, energyRate: energy, restriction: restriction,
-                detail: identity.detail, workingDirectory: identity.workingDirectory
+                detail: detail, workingDirectory: identity.workingDirectory
             ))
         }
         previous = current

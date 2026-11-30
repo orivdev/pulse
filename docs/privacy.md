@@ -32,6 +32,8 @@ iCloud sync and local-network pairing (v2) will be listed here before release, a
 | Alert history | same file | 31 days |
 | Settings | `~/Library/Preferences/dev.oriv.pulse.plist` | until changed |
 
-Pulse never reads or stores command lines, environment variables or file contents of other processes. It stores only app names, bundle IDs and executable paths.
+Pulse reads the user's own processes' arguments (never their environment) to describe what they're doing, and keeps only that short description, in memory. It never stores command lines, environment variables or file contents of other processes; history holds only app names, bundle IDs and executable paths.
+
+**Oriv Browser site names.** For an app whose WebKit content processes Pulse is showing, Pulse looks for `~/Library/Containers/<that app's bundle ID>/Data/Library/Caches/Oriv Pulse/web-processes.json`. Only Oriv Browser writes it, and only while Pulse runs. It lists each content process ID and the host names of the regular tabs in it. Pulse accepts only host names, uses them to label those processes, and keeps them in memory only; they never reach history or exports. Other apps' containers aren't read.
 
 **Settings ▸ Privacy ▸ Delete All History** removes every row and compacts the file. Turning off "Record usage history" stops writing entirely, while live monitoring continues.
