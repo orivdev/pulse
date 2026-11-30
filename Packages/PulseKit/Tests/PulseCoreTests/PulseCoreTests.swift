@@ -1,0 +1,238 @@
+import Foundation
+import Testing
+@testable import PulseCore
+
+@Suite struct MachTimeTests {
+    @Test func appleSiliconTimebaseConvertsTicksToNanoseconds() {
+        // Apple silicon: 125/3 ns per tick. 24 million ticks is one second.
+        #expect(MachTime.nanoseconds(fromTicks: 24_000_000, numer: 125, denom: 3) == 1_000_000_000)
+    }
+
+    @Test func intelTimebaseIsIdentity() {
+        #expect(MachTime.nanoseconds(fromTicks: 123_456, numer: 1, denom: 1) == 123_456)
+    }
+
+    @Test func hugeTickCountsDoNotOverflow() {
+        let ticks = UInt64.max / 2
+        #expect(MachTime.nanoseconds(fromTicks: ticks, numer: 125, denom: 3) > ticks)
+    }
+}
+
+@Suite struct AttributionTests {
+    @Test func nestedHelperResolvesToOutermostApp() {
+        let path = "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/A/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)"
+        #expect(AppAttribution.outermostAppBundle(in: path) == "/Applications/Google Chrome.app")
+    }
+
+    @Test func plainExecutableHasNoBundle() {
+        #expect(AppAttribution.outermostAppBundle(in: "/opt/homebrew/bin/node") == nil)
+    }
+
+    @Test func systemPathsAreRecognised() {
+        #expect(AppAttribution.isSystemPath("/usr/libexec/trustd"))
+        #expect(AppAttribution.isSystemPath("/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"))
+        #expect(!AppAttribution.isSystemPath("/Applications/Safari.app/Contents/MacOS/Safari"))
+        #expect(AppAttribution.isSystemPath(nil))
+    }
+
+    @Test func versionNamedExecutablesGetTheirToolName() {
+        #expect(AppAttribution.executableName(path: "/Users/a/.local/share/claude/versions/2.1.332", fallback: "x") == "claude 2.1.332")
+        #expect(AppAttribution.executableName(path: "/opt/homebrew/bin/node", fallback: "x") == "node")
+        #expect(AppAttribution.executableName(path: nil, fallback: "launchd") == "launchd")
+    }
+
+    @Test func bundleDisplayNamePrefersInfoPlist() {
+        #expect(AppAttribution.displayName(forBundleAt: "/Applications/X.app", info: ["CFBundleDisplayName": "Ex"]) == "Ex")
+        #expect(AppAttribution.displayName(forBundleAt: "/Applications/Some Tool.app", info: nil) == "Some Tool")
+    }
+}
+
+@Suite struct ProcessGuardTests {
+    @Test func protectsCriticalAndForeignProcesses() {
+        #expect(ProcessGuard.restriction(pid: 1, uid: 0, name: "launchd", currentUID: 501, ownPID: 900) == .protectedSystem)
+        #expect(ProcessGuard.restriction(pid: 400, uid: 88, name: "WindowServer", currentUID: 501, ownPID: 900) == .protectedSystem)
+        #expect(ProcessGuard.restriction(pid: 500, uid: 0, name: "mds", currentUID: 501, ownPID: 900) == .otherUser)
+        #expect(ProcessGuard.restriction(pid: 900, uid: 501, name: "Oriv Pulse", currentUID: 501, ownPID: 900) == .isSelf)
+        #expect(ProcessGuard.restriction(pid: 700, uid: 501, name: "Slack", currentUID: 501, ownPID: 900) == .none)
+    }
+
+    @Test func refusesToSignalAReusedPID() {
+        let me = ProcessKey(pid: getpid(), startTime: 1) // wrong start time
+        #expect(throws: ProcessGuard.SignalError.replaced) { try ProcessGuard.signal(me, force: false) }
+    }
+
+    @Test func quitsAChildProcess() throws {
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        let pid = child.processIdentifier
+        let start = try #require(ProcessEnumerator.startMicros(of: pid))
+        try ProcessGuard.signal(ProcessKey(pid: pid, startTime: start), force: false)
+        child.waitUntilExit()
+        #expect(child.terminationReason == .uncaughtSignal)
+    }
+}
+
+@Suite struct CPUStatsTests {
+    @Test func computesBusyPercentageAcrossCores() {
+        let before = [CoreTicks(user: 0, system: 0, nice: 0, idle: 0), CoreTicks(user: 0, system: 0, nice: 0, idle: 0)]
+        let after = [CoreTicks(user: 50, system: 25, nice: 0, idle: 25), CoreTicks(user: 0, system: 0, nice: 0, idle: 100)]
+        let stats = SystemProbe.cpuStats(previous: before, current: after, efficiency: 1, performance: 1)
+        #expect(stats.cores == [75, 0])
+        #expect(stats.total == 37.5)
+        #expect(stats.user == 25)
+        #expect(stats.system == 12.5)
+    }
+
+    @Test func survivesCounterWraparound() {
+        let before = [CoreTicks(user: UInt64(UInt32.max) - 9, system: 0, nice: 0, idle: 0)]
+        let after = [CoreTicks(user: 10, system: 0, nice: 0, idle: 20)]
+        let stats = SystemProbe.cpuStats(previous: before, current: after, efficiency: 0, performance: 1)
+        #expect(stats.cores.first.map { abs($0 - 50) < 0.01 } == true)
+    }
+}
+
+@Suite struct SamplerTests {
+    @Test func liveSampleSeesThisProcessAndMeasuresCPU() async throws {
+        let sampler = Sampler()
+        let baseline = await sampler.sample()
+        #expect(baseline.isBaseline)
+        #expect(baseline.processes.count > 10)
+
+        // Burn some CPU so the next sample has a measurable rate.
+        let deadline = Date().addingTimeInterval(0.4)
+        var x = 0.0
+        while Date() < deadline { x += sin(x) + 1 }
+        #expect(x > 0)
+
+        let snapshot = await sampler.sample()
+        #expect(!snapshot.isBaseline)
+        let me = try #require(snapshot.processes.first { $0.pid == getpid() })
+        #expect(me.isAccessible)
+        #expect(me.memoryBytes > 1_000_000)
+        #expect(me.cpuPercent > 20)
+        #expect(me.restriction == .isSelf)
+        #expect(snapshot.system.memory.total > 0)
+        #expect(snapshot.system.memory.used > 0)
+        #expect(!snapshot.system.cpu.cores.isEmpty)
+        #expect(snapshot.apps.contains { $0.key == me.appKey })
+    }
+}
+
+@Suite struct LightSamplingTests {
+    @Test func backgroundSamplesSkipDisplayOnlyDetailsButKeepUsage() async throws {
+        let sampler = Sampler()
+        _ = await sampler.sample(forDisplay: false)
+        try await Task.sleep(for: .milliseconds(200))
+        let snapshot = await sampler.sample(forDisplay: false)
+        let me = try #require(snapshot.processes.first { $0.pid == getpid() })
+        #expect(me.threadCount == 0)
+        #expect(snapshot.system.disk == nil)
+        #expect(me.memoryBytes > 1_000_000)
+        let detailed = await sampler.sample()
+        #expect(try #require(detailed.processes.first { $0.pid == getpid() }).threadCount > 0)
+        #expect(detailed.system.disk != nil)
+    }
+
+    @Test func systemReadingStartsWithABaseline() async throws {
+        let sampler = Sampler()
+        let first = await sampler.sampleSystem()
+        #expect(first.isBaseline)
+        #expect(first.stats.cpu.total == 0)
+        try await Task.sleep(for: .milliseconds(200))
+        let second = await sampler.sampleSystem()
+        #expect(!second.isBaseline)
+        #expect(second.stats.memory.total > 0)
+        #expect(!second.stats.cpu.cores.isEmpty)
+    }
+}
+
+@Suite struct AlertTests {
+    private func app(_ key: String, cpu: Double, memory: UInt64 = 0) -> AppSample {
+        AppSample(key: key, name: key, bundleID: nil, bundlePath: nil, kind: .app, processKeys: [],
+                  threadCount: 1, cpuPercent: cpu, cpuTime: 0, memoryBytes: memory, diskReadRate: 0,
+                  diskWriteRate: 0, energyRate: 0, launchDate: .now, isAccessible: true, restriction: .none)
+    }
+
+    @Test func alertsOnlyAfterSustainedCPUAndRespectsCooldown() {
+        var evaluator = AlertEvaluator()
+        var rules = AlertRules()
+        rules.cpuDuration = 300
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        #expect(evaluator.evaluate(apps: [app("Busy", cpu: 150)], pressure: .normal, at: start, rules: rules).isEmpty)
+        #expect(evaluator.evaluate(apps: [app("Busy", cpu: 150)], pressure: .normal, at: start + 200, rules: rules).isEmpty)
+        let fired = evaluator.evaluate(apps: [app("Busy", cpu: 150)], pressure: .normal, at: start + 301, rules: rules)
+        #expect(fired.count == 1)
+        #expect(fired.first?.appKey == "Busy")
+        #expect(evaluator.attention.count == 1)
+        // Still hot but inside the cooldown: no second alert, still listed as needing attention.
+        #expect(evaluator.evaluate(apps: [app("Busy", cpu: 150)], pressure: .normal, at: start + 400, rules: rules).isEmpty)
+        #expect(evaluator.attention.count == 1)
+    }
+
+    @Test func dippingBelowThresholdResetsTheTimer() {
+        var evaluator = AlertEvaluator()
+        let rules = AlertRules()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        _ = evaluator.evaluate(apps: [app("A", cpu: 120)], pressure: .normal, at: start, rules: rules)
+        _ = evaluator.evaluate(apps: [app("A", cpu: 5)], pressure: .normal, at: start + 200, rules: rules)
+        #expect(evaluator.evaluate(apps: [app("A", cpu: 120)], pressure: .normal, at: start + 301, rules: rules).isEmpty)
+    }
+
+    @Test func mutedAppsAndQuietHoursSuppressNotificationsButNotAttention() {
+        var evaluator = AlertEvaluator()
+        var rules = AlertRules()
+        rules.cpuDuration = 0
+        rules.mutedAppKeys = ["A"]
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        #expect(evaluator.evaluate(apps: [app("A", cpu: 200)], pressure: .normal, at: now, rules: rules).isEmpty)
+        #expect(evaluator.attention.count == 1)
+    }
+
+    @Test func quietHoursCrossMidnight() {
+        var rules = AlertRules()
+        rules.quietHoursEnabled = true
+        rules.quietStart = 22 * 60
+        rules.quietEnd = 7 * 60
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let late = Date(timeIntervalSince1970: 23 * 3600)
+        let early = Date(timeIntervalSince1970: 6 * 3600)
+        let noon = Date(timeIntervalSince1970: 12 * 3600)
+        #expect(rules.isQuiet(at: late, calendar: calendar))
+        #expect(rules.isQuiet(at: early, calendar: calendar))
+        #expect(!rules.isQuiet(at: noon, calendar: calendar))
+    }
+
+    @Test func memoryPressureAlertNamesLargestApps() {
+        var evaluator = AlertEvaluator()
+        var rules = AlertRules()
+        rules.pressureDuration = 0
+        let apps = [app("Small", cpu: 0, memory: 1), app("Huge", cpu: 0, memory: 9_000_000_000)]
+        let fired = evaluator.evaluate(apps: apps, pressure: .critical, at: .now, rules: rules)
+        #expect(fired.count == 1)
+        #expect(fired.first?.item.detail.contains("Huge") == true)
+    }
+}
+
+@Suite struct FormatTests {
+    @Test func percentages() {
+        #expect(PulseFormat.percent(0) == "0%")
+        #expect(PulseFormat.percent(0.05) == "<0.1%")
+        #expect(PulseFormat.percent(3.44) == "3.4%")
+        #expect(PulseFormat.percent(249.6) == "250%")
+    }
+
+    @Test func durations() {
+        #expect(PulseFormat.duration(45) == "45s")
+        #expect(PulseFormat.duration(3 * 3600 + 5 * 60) == "3h 5m")
+        #expect(PulseFormat.duration(2 * 86_400 + 4 * 3600) == "2d 4h")
+    }
+}
+
+@Suite struct PrivacyTests {
+    @Test func testProcessHasNoInternetSockets() {
+        #expect(PrivacyInspector.socketSummary().internet == 0)
+    }
+}

@@ -1,0 +1,124 @@
+import Foundation
+
+/// User-configurable alert rules.
+public struct AlertRules: Sendable, Codable, Equatable {
+    public var isEnabled = true
+    /// Percent of one CPU core, like Activity Monitor (100 = one full core).
+    public var cpuThreshold: Double = 90
+    /// How long an app must stay above the threshold.
+    public var cpuDuration: TimeInterval = 5 * 60
+    public var memoryPressureAlerts = true
+    /// How long memory pressure must stay elevated before alerting.
+    public var pressureDuration: TimeInterval = 60
+    /// Minimum time between two alerts about the same thing.
+    public var cooldown: TimeInterval = 30 * 60
+    public var quietHoursEnabled = false
+    /// Minutes after midnight.
+    public var quietStart = 22 * 60
+    public var quietEnd = 7 * 60
+    public var mutedAppKeys: Set<String> = []
+
+    public init() {}
+
+    public func isQuiet(at date: Date, calendar: Calendar = .current) -> Bool {
+        guard quietHoursEnabled, quietStart != quietEnd else { return false }
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        if quietStart < quietEnd { return minute >= quietStart && minute < quietEnd }
+        return minute >= quietStart || minute < quietEnd // window crosses midnight
+    }
+}
+
+/// Something currently worth the user's attention (shown in Overview whether or not it alerted).
+public struct AttentionItem: Identifiable, Sendable, Hashable {
+    public enum Kind: Sendable, Hashable {
+        case sustainedCPU(appKey: String)
+        case memoryPressure(MemoryPressure)
+    }
+
+    public var id: String {
+        switch kind {
+        case let .sustainedCPU(key): "cpu:" + key
+        case .memoryPressure: "pressure"
+        }
+    }
+
+    public let kind: Kind
+    public let title: String
+    public let detail: String
+    public let since: Date
+}
+
+/// An alert that should be delivered as a notification.
+public struct PulseAlert: Identifiable, Sendable, Hashable {
+    public let id = UUID()
+    public let item: AttentionItem
+    public let date: Date
+    /// App group to offer Quit / Mute for, if any.
+    public let appKey: String?
+}
+
+/// Tracks sustained conditions across samples and decides when to alert.
+public struct AlertEvaluator: Sendable {
+    private var cpuSince: [String: Date] = [:]
+    private var pressureSince: Date?
+    private var lastFired: [String: Date] = [:]
+    public private(set) var attention: [AttentionItem] = []
+
+    public init() {}
+
+    public mutating func evaluate(apps: [AppSample], pressure: MemoryPressure, at date: Date,
+                                  rules: AlertRules, calendar: Calendar = .current) -> [PulseAlert] {
+        var items: [AttentionItem] = []
+        var hot: [String: Date] = [:]
+
+        for app in apps where app.cpuPercent >= rules.cpuThreshold {
+            let since = cpuSince[app.key] ?? date
+            hot[app.key] = since
+            if date.timeIntervalSince(since) >= rules.cpuDuration {
+                let minutes = max(Int(date.timeIntervalSince(since) / 60), 1)
+                items.append(AttentionItem(
+                    kind: .sustainedCPU(appKey: app.key),
+                    title: "\(app.name) is using a lot of CPU",
+                    detail: "\(PulseFormat.percent(app.cpuPercent)) for \(minutes) min",
+                    since: since))
+            }
+        }
+        cpuSince = hot
+
+        if pressure >= .warning {
+            let since = pressureSince ?? date
+            pressureSince = since
+            if date.timeIntervalSince(since) >= rules.pressureDuration {
+                let top = apps.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(3).map(\.name)
+                items.append(AttentionItem(
+                    kind: .memoryPressure(pressure),
+                    title: pressure == .critical ? "Memory pressure is critical" : "Memory pressure is elevated",
+                    detail: top.isEmpty ? "macOS is running low on memory" : "Largest: " + top.joined(separator: ", "),
+                    since: since))
+            }
+        } else {
+            pressureSince = nil
+        }
+
+        attention = items
+        guard rules.isEnabled, !rules.isQuiet(at: date, calendar: calendar) else { return [] }
+
+        var alerts: [PulseAlert] = []
+        for item in items {
+            let appKey: String?
+            switch item.kind {
+            case let .sustainedCPU(key):
+                appKey = key
+                if rules.mutedAppKeys.contains(key) { continue }
+            case .memoryPressure:
+                appKey = nil
+                if !rules.memoryPressureAlerts { continue }
+            }
+            if let last = lastFired[item.id], date.timeIntervalSince(last) < rules.cooldown { continue }
+            lastFired[item.id] = date
+            alerts.append(PulseAlert(item: item, date: date, appKey: appKey))
+        }
+        return alerts
+    }
+}

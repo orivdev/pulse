@@ -1,0 +1,421 @@
+import Charts
+import PulseCore
+import SwiftUI
+
+// MARK: Surfaces
+
+/// Content-layer card: solid, never glass. Glass is reserved for navigation and floating controls.
+public struct PulseCard<Content: View>: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    private let padding: CGFloat
+    private let content: Content
+
+    public init(padding: CGFloat = PulseSpacing.large, @ViewBuilder content: () -> Content) {
+        self.padding = padding
+        self.content = content()
+    }
+
+    public var body: some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: PulseRadius.card, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: PulseRadius.card, style: .continuous)
+                    .strokeBorder(.separator, lineWidth: contrast == .increased ? PulseOutline.enhanced : PulseOutline.hairline)
+            }
+    }
+}
+
+/// Liquid Glass for floating controls, with a solid fallback under Reduce Transparency
+/// and Increase Contrast (matching how system controls behave).
+public struct PulseGlass<S: InsettableShape>: ViewModifier {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    let shape: S
+    let interactive: Bool
+
+    public func body(content: Content) -> some View {
+        if reduceTransparency || contrast == .increased {
+            content
+                .background(Color(nsColor: .windowBackgroundColor), in: shape)
+                .overlay { shape.strokeBorder(.separator, lineWidth: PulseOutline.enhanced) }
+        } else {
+            content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+        }
+    }
+}
+
+extension View {
+    public func pulseGlass<S: InsettableShape>(in shape: S, interactive: Bool = true) -> some View {
+        modifier(PulseGlass(shape: shape, interactive: interactive))
+    }
+}
+
+// MARK: Text
+
+public struct SectionHeader<Trailing: View>: View {
+    let title: String
+    let subtitle: String?
+    let trailing: Trailing
+
+    public init(_ title: String, subtitle: String? = nil, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) {
+        self.title = title
+        self.subtitle = subtitle
+        self.trailing = trailing()
+    }
+
+    public var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: PulseSpacing.small) {
+            VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
+                Text(title).font(PulseType.title)
+                if let subtitle {
+                    Text(subtitle).font(PulseType.detail).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: PulseSpacing.small)
+            trailing
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A live number that animates between values without shifting layout.
+public struct MetricValue: View {
+    let text: String
+    let value: Double
+    let font: Font
+
+    public init(_ text: String, value: Double, font: Font = PulseType.metricLarge) {
+        self.text = text
+        self.value = value
+        self.font = font
+    }
+
+    public var body: some View {
+        Text(text)
+            .font(font)
+            .contentTransition(.numericText(value: value))
+            .lineLimit(1)
+    }
+}
+
+public struct StatusBadge: View {
+    let level: StatusLevel
+    let text: String?
+
+    public init(_ level: StatusLevel, text: String? = nil) {
+        self.level = level
+        self.text = text
+    }
+
+    public var body: some View {
+        Label(text ?? level.label, systemImage: level.symbol)
+            .font(PulseType.badge)
+            .symbolRenderingMode(.hierarchical)
+            .foregroundStyle(level.color)
+            .padding(.horizontal, PulseSpacing.small - 2)
+            .padding(.vertical, PulseSpacing.xxs + 1)
+            .background(level.color.opacity(0.14), in: Capsule())
+            .accessibilityLabel("Status: \(text ?? level.label)")
+    }
+}
+
+// MARK: Data display
+
+/// A thin inline bar for table cells (e.g. CPU share).
+public struct UsageBar: View {
+    let fraction: Double
+    let color: Color
+
+    public init(fraction: Double, color: Color) {
+        self.fraction = fraction
+        self.color = color
+    }
+
+    // No GeometryReader: this appears in every table row, so it must lay out in one pass.
+    public var body: some View {
+        let clamped = min(max(fraction, 0), 1)
+        Capsule()
+            .fill(.quaternary)
+            .overlay(alignment: .leading) {
+                Rectangle()
+                    .fill(color)
+                    .scaleEffect(x: clamped > 0 ? max(clamped, 0.02) : 0, y: 1, anchor: .leading)
+            }
+            .clipShape(Capsule())
+            .frame(height: 4)
+            .accessibilityHidden(true)
+    }
+}
+
+public struct GaugeRing: View {
+    let fraction: Double
+    let color: Color
+    let lineWidth: CGFloat
+    let label: String
+    let caption: String?
+
+    public init(fraction: Double, color: Color, lineWidth: CGFloat = 7, label: String, caption: String? = nil) {
+        self.fraction = fraction
+        self.color = color
+        self.lineWidth = lineWidth
+        self.label = label
+        self.caption = caption
+    }
+
+    public var body: some View {
+        ZStack {
+            Circle().stroke(.quaternary, lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: min(max(fraction, 0), 1))
+                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            // Live values change every few seconds; they aren't animated, so each update is one frame.
+            VStack(spacing: 0) {
+                Text(label)
+                    .font(PulseType.metricMedium)
+                if let caption {
+                    Text(caption).font(PulseType.badge).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(caption ?? "")
+        .accessibilityValue(label)
+    }
+}
+
+public struct Sparkline: View {
+    let values: [Double]
+    let color: Color
+    let maximum: Double?
+
+    public init(values: [Double], color: Color, maximum: Double? = nil) {
+        self.values = values
+        self.color = color
+        self.maximum = maximum
+    }
+
+    // Drawn as two shapes rather than a Swift Charts chart: sparklines update on every sample in
+    // several places at once, and a path costs a fraction of a chart's layout.
+    public var body: some View {
+        let top = max(maximum ?? (values.max() ?? 1), 0.0001)
+        ZStack {
+            SparklineShape(values: values, maximum: top, closed: true)
+                .fill(LinearGradient(colors: [color.opacity(0.28), color.opacity(0.02)],
+                                     startPoint: .top, endPoint: .bottom))
+            SparklineShape(values: values, maximum: top, closed: false)
+                .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The line (or filled area) of a sparkline, scaled to fill its frame.
+struct SparklineShape: Shape {
+    let values: [Double]
+    let maximum: Double
+    let closed: Bool
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard !values.isEmpty else { return path }
+        let inset: CGFloat = closed ? 0 : 0.75 // keep the stroke inside the frame
+        let height = rect.height - inset * 2
+        let step = values.count > 1 ? rect.width / CGFloat(values.count - 1) : 0
+        func point(_ index: Int) -> CGPoint {
+            let fraction = min(max(values[index] / maximum, 0), 1)
+            return CGPoint(x: rect.minX + CGFloat(index) * step,
+                           y: rect.maxY - inset - CGFloat(fraction) * height)
+        }
+        if closed { path.move(to: CGPoint(x: rect.minX, y: rect.maxY)); path.addLine(to: point(0)) }
+        else { path.move(to: point(0)) }
+        for index in values.indices.dropFirst() { path.addLine(to: point(index)) }
+        if values.count == 1 { path.addLine(to: CGPoint(x: rect.maxX, y: point(0).y)) }
+        if closed {
+            path.addLine(to: CGPoint(x: values.count == 1 ? rect.maxX : point(values.count - 1).x, y: rect.maxY))
+            path.closeSubpath()
+        }
+        return path
+    }
+}
+
+/// The overview tile: metric name, big value, status, detail, optional sparkline.
+public struct MetricTile: View {
+    let kind: MetricKind
+    let value: String
+    let numericValue: Double
+    let detail: String
+    let status: StatusLevel?
+    let series: [Double]
+    let seriesMaximum: Double?
+
+    public init(kind: MetricKind, value: String, numericValue: Double, detail: String,
+                status: StatusLevel? = nil, series: [Double] = [], seriesMaximum: Double? = nil) {
+        self.kind = kind
+        self.value = value
+        self.numericValue = numericValue
+        self.detail = detail
+        self.status = status
+        self.series = series
+        self.seriesMaximum = seriesMaximum
+    }
+
+    public var body: some View {
+        PulseCard {
+            VStack(alignment: .leading, spacing: PulseSpacing.small) {
+                HStack(spacing: PulseSpacing.xs) {
+                    Image(systemName: kind.symbol)
+                        .foregroundStyle(kind.color)
+                        .font(PulseType.detail.weight(.semibold))
+                    Text(kind.title).font(PulseType.sectionLabel).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if let status { StatusBadge(status) }
+                }
+                MetricValue(value, value: numericValue)
+                Text(detail)
+                    .font(PulseType.detail)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if !series.isEmpty {
+                    Sparkline(values: series, color: kind.color, maximum: seriesMaximum)
+                        .frame(height: 28)
+                } else {
+                    Spacer(minLength: 28)
+                }
+            }
+        }
+        .help(kind.explanation)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(kind.title)
+        .accessibilityValue("\(value). \(detail)\(status.map { ". Status \($0.label)" } ?? "")")
+        .accessibilityHint(kind.explanation)
+    }
+}
+
+// MARK: Charts
+
+public struct TimelinePoint: Identifiable, Hashable, Sendable {
+    public var id: Date { date }
+    public let date: Date
+    public let value: Double
+    public let peak: Double?
+
+    public init(date: Date, value: Double, peak: Double? = nil) {
+        self.date = date
+        self.value = value
+        self.peak = peak
+    }
+}
+
+/// History chart with honest gaps (sleep, Pulse not running) and hover/click selection.
+public struct TimelineChart: View {
+    let points: [TimelinePoint]
+    let kind: MetricKind
+    let domain: ClosedRange<Date>
+    let yMaximum: Double?
+    let format: (Double) -> String
+    @Binding var selection: Date?
+
+    public init(points: [TimelinePoint], kind: MetricKind, domain: ClosedRange<Date>, yMaximum: Double? = nil,
+                selection: Binding<Date?> = .constant(nil), format: @escaping (Double) -> String) {
+        self.points = points
+        self.kind = kind
+        self.domain = domain
+        self.yMaximum = yMaximum
+        self.format = format
+        _selection = selection
+    }
+
+    /// Splits points into segments wherever consecutive samples are further apart than expected.
+    private var segments: [(index: Int, point: TimelinePoint)] {
+        guard points.count > 1 else { return points.map { (0, $0) } }
+        let steps = zip(points, points.dropFirst()).map { $1.date.timeIntervalSince($0.date) }.sorted()
+        let typical = steps[steps.count / 2]
+        var segment = 0
+        var result: [(Int, TimelinePoint)] = [(0, points[0])]
+        for (previous, point) in zip(points, points.dropFirst()) {
+            if point.date.timeIntervalSince(previous.date) > typical * 3 { segment += 1 }
+            result.append((segment, point))
+        }
+        return result
+    }
+
+    private var selectedPoint: TimelinePoint? {
+        guard let selection else { return nil }
+        return points.min { abs($0.date.timeIntervalSince(selection)) < abs($1.date.timeIntervalSince(selection)) }
+    }
+
+    public var body: some View {
+        let data = segments
+        Chart {
+            ForEach(data, id: \.point.date) { item in
+                AreaMark(x: .value("Time", item.point.date), y: .value(kind.title, item.point.value),
+                         series: .value("Segment", item.index))
+                    .foregroundStyle(LinearGradient(colors: [kind.color.opacity(0.25), kind.color.opacity(0.02)],
+                                                    startPoint: .top, endPoint: .bottom))
+                    .interpolationMethod(.monotone)
+                LineMark(x: .value("Time", item.point.date), y: .value(kind.title, item.point.value),
+                         series: .value("Segment", item.index))
+                    .foregroundStyle(kind.color)
+                    .lineStyle(StrokeStyle(lineWidth: 1.5))
+                    .interpolationMethod(.monotone)
+            }
+            if let point = selectedPoint {
+                RuleMark(x: .value("Selected", point.date))
+                    .foregroundStyle(.secondary.opacity(0.5))
+                    .annotation(position: .top, spacing: 0,
+                                overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(point.date, format: .dateTime.hour().minute())
+                                .font(PulseType.badge).foregroundStyle(.secondary)
+                            Text(format(point.value)).font(PulseType.headline.monospacedDigit())
+                            if let peak = point.peak, peak > point.value {
+                                Text("Peak \(format(peak))").font(PulseType.badge).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(PulseSpacing.small)
+                        .background(.background, in: RoundedRectangle(cornerRadius: PulseRadius.control))
+                        .overlay { RoundedRectangle(cornerRadius: PulseRadius.control).strokeBorder(.separator) }
+                    }
+                PointMark(x: .value("Selected", point.date), y: .value(kind.title, point.value))
+                    .foregroundStyle(kind.color)
+            }
+        }
+        .chartXScale(domain: domain)
+        .chartYScale(domain: 0...max(yMaximum ?? (points.map { $0.value }.max() ?? 1) * 1.15, 0.0001))
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                AxisGridLine()
+                AxisValueLabel { if let number = value.as(Double.self) { Text(format(number)) } }
+            }
+        }
+        .chartXSelection(value: $selection)
+        .accessibilityLabel("\(kind.title) over time")
+    }
+}
+
+// MARK: Empty state
+
+public struct PulseEmptyState: View {
+    let title: String
+    let symbol: String
+    let message: String
+
+    public init(_ title: String, symbol: String, message: String) {
+        self.title = title
+        self.symbol = symbol
+        self.message = message
+    }
+
+    public var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: symbol)
+        } description: {
+            Text(message)
+        }
+    }
+}

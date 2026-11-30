@@ -1,0 +1,178 @@
+import Foundation
+import Testing
+@testable import PulseCore
+@testable import PulseStore
+
+private func makeApp(_ key: String, name: String? = nil, cpu: Double, memory: UInt64) -> AppSample {
+    AppSample(key: key, name: name ?? key.capitalized, bundleID: "dev.test.\(key)", bundlePath: "/Applications/\(key).app",
+              kind: .app, processKeys: [ProcessKey(pid: 1, startTime: 1)], threadCount: 4, cpuPercent: cpu,
+              cpuTime: 0, memoryBytes: memory, diskReadRate: 0, diskWriteRate: 0, energyRate: 0,
+              launchDate: .now, isAccessible: true, restriction: .none)
+}
+
+private func makeSnapshot(at date: Date, interval: TimeInterval = 5, apps: [AppSample]) -> Snapshot {
+    var system = SystemStats()
+    system.cpu.total = apps.reduce(0) { $0 + $1.cpuPercent } / 10
+    system.memory.total = 16_000_000_000
+    system.memory.used = 8_000_000_000
+    return Snapshot(date: date, interval: interval, isBaseline: false, system: system, processes: [], apps: apps)
+}
+
+@Suite struct MinuteAggregatorTests {
+    @Test func emitsAveragedMinuteWhenTheMinuteChanges() throws {
+        var aggregator = MinuteAggregator()
+        let minute = Date(timeIntervalSince1970: 1_800_000_000) // on a minute boundary
+        #expect(aggregator.add(makeSnapshot(at: minute, apps: [makeApp("a", cpu: 100, memory: 100_000_000)])) == nil)
+        #expect(aggregator.add(makeSnapshot(at: minute + 30, apps: [makeApp("a", cpu: 50, memory: 300_000_000)])) == nil)
+        let emitted = aggregator.add(makeSnapshot(at: minute + 61, apps: [makeApp("a", cpu: 0, memory: 0)]))
+        let record = try #require(emitted)
+        #expect(record.minute == 1_800_000_000)
+        let row = try #require(record.apps.first)
+        #expect(row.cpuAverage == 75)
+        #expect(row.cpuMax == 100)
+        #expect(row.cpuSeconds == 7.5) // (1.0 + 0.5) cores × 5 s
+        #expect(row.memoryAverage == 200_000_000)
+        #expect(row.samples == 2)
+    }
+
+    @Test func dropsIdleTinyApps() throws {
+        var aggregator = MinuteAggregator()
+        let minute = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = aggregator.add(makeSnapshot(at: minute, apps: [makeApp("idle", cpu: 0, memory: 1_000), makeApp("busy", cpu: 5, memory: 1_000)]))
+        let flushed = aggregator.flush()
+        let record = try #require(flushed)
+        #expect(record.apps.map(\.appKey) == ["busy"])
+    }
+
+    @Test func weightsAveragesByInterval() throws {
+        // 15 s at 100% (menu bar only), then three 5 s samples at 0% (window open): 50% over 30 s.
+        var aggregator = MinuteAggregator()
+        let minute = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = aggregator.add(makeSnapshot(at: minute + 15, interval: 15, apps: [makeApp("a", cpu: 100, memory: 400)]))
+        for offset in [20.0, 25, 30] {
+            _ = aggregator.add(makeSnapshot(at: minute + offset, interval: 5, apps: [makeApp("a", cpu: 0, memory: 100)]))
+        }
+        let flushed = aggregator.flush()
+        let record = try #require(flushed)
+        let row = try #require(record.apps.first)
+        #expect(abs(row.cpuAverage - 50) < 0.0001)
+        #expect(abs(row.memoryAverage - 250) < 0.0001)
+        #expect(abs(row.cpuSeconds - 15) < 0.0001)
+        #expect(row.samples == 4)
+        #expect(abs(record.system.cpuAverage - 5) < 0.0001) // the helper sets system CPU to apps' total / 10
+    }
+
+    @Test func ignoresBaselineSnapshots() {
+        var aggregator = MinuteAggregator()
+        let baseline = Snapshot(date: .now, interval: 0, isBaseline: true, system: SystemStats(), processes: [], apps: [])
+        #expect(aggregator.add(baseline) == nil)
+        #expect(aggregator.flush() == nil)
+    }
+}
+
+@Suite struct PulseStoreTests {
+    private func temporaryStore() throws -> PulseStore {
+        let url = FileManager.default.temporaryDirectory.appending(path: "pulse-test-\(UUID().uuidString).sqlite")
+        return try PulseStore(url: url)
+    }
+
+    @Test func recordsAndQueriesMinutes() async throws {
+        let store = try temporaryStore()
+        var aggregator = MinuteAggregator()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for minute in 0..<5 {
+            let date = start + TimeInterval(minute * 60)
+            let apps = [makeApp("safari", cpu: Double(10 * (minute + 1)), memory: 500_000_000),
+                        makeApp("mail", cpu: 1, memory: 200_000_000)]
+            if let record = aggregator.add(makeSnapshot(at: date, interval: 60, apps: apps)) {
+                try await store.record(record, now: date)
+            }
+        }
+        if let record = aggregator.flush() { try await store.record(record, now: start + 300) }
+
+        let range = DateInterval(start: start, end: start + 3600)
+        let top = try await store.topApps(range)
+        #expect(top.first?.appKey == "safari")
+        #expect(top.first?.activeMinutes == 5)
+        #expect(top.first?.name == "Safari")
+        #expect(abs((top.first?.cpuSeconds ?? 0) - 90) < 0.001) // (0.1+…+0.5) × 60 s
+
+        let series = try await store.appSeries(appKey: "safari", range)
+        #expect(series.map(\.cpuAverage) == [10, 20, 30, 40, 50])
+
+        let spike = try await store.appsAt(start + 4 * 60 + 10)
+        #expect(spike.first?.appKey == "safari")
+
+        let system = try await store.systemSeries(range)
+        #expect(system.count == 5)
+
+        let csv = try await store.exportCSV(range)
+        #expect(csv.split(separator: "\n").count == 11) // header + 10 rows
+    }
+
+    @Test func rollsUpCompletedHoursForLongRanges() async throws {
+        let store = try temporaryStore()
+        let start = Date(timeIntervalSince1970: 1_800_000_000 / 3600 * 3600)
+        var aggregator = MinuteAggregator()
+        // Two hours of one sample per minute, then one minute in the third hour.
+        for minute in 0...121 {
+            let date = start + TimeInterval(minute * 60)
+            if let record = aggregator.add(makeSnapshot(at: date, interval: 60, apps: [makeApp("xcode", cpu: 100, memory: 1_000_000_000)])) {
+                try await store.record(record, now: date)
+            }
+        }
+        let week = DateInterval(start: start - 86_400 * 3, end: start + 86_400 * 4)
+        let top = try await store.topApps(week)
+        #expect(top.first?.appKey == "xcode")
+        #expect(top.first?.activeMinutes == 120)
+        #expect(abs((top.first?.cpuSeconds ?? 0) - 7200) < 0.01)
+        #expect(try await store.systemSeries(week).count == 2)
+    }
+
+    @Test func writesBatchesInOneCallAndKeepsAppNamesCurrent() async throws {
+        let store = try temporaryStore()
+        var aggregator = MinuteAggregator()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var records: [MinuteRecord] = []
+        for minute in 0..<6 {
+            let app = makeApp("notes", name: minute == 5 ? "Notes Renamed" : nil, cpu: 10, memory: 100_000_000)
+            if let record = aggregator.add(makeSnapshot(at: start + TimeInterval(minute * 60), interval: 60, apps: [app])) {
+                records.append(record)
+            }
+        }
+        if let record = aggregator.flush() { records.append(record) }
+        #expect(records.count == 6)
+        try await store.record(records, now: start + 360)
+
+        let range = DateInterval(start: start, end: start + 3600)
+        #expect(try await store.appSeries(appKey: "notes", range).count == 6)
+        #expect(try await store.systemSeries(range).count == 6)
+        // App rows are only rewritten when something changes, but a change still lands.
+        #expect(try await store.topApps(range).first?.name == "Notes Renamed")
+
+        // After deleting everything, the next write recreates the app row.
+        try await store.deleteAll()
+        try await store.record(records[0], now: start + 400)
+        #expect(try await store.topApps(range).first?.name == "Notes")
+    }
+
+    @Test func eventsAndDeleteAll() async throws {
+        let store = try temporaryStore()
+        try await store.addEvent(kind: "cpu", appKey: "a", title: "Hot", message: "A is hot")
+        let all = DateInterval(start: .distantPast, end: .distantFuture)
+        #expect(try await store.events(all).count == 1)
+        try await store.deleteAll()
+        #expect(try await store.events(all).isEmpty)
+    }
+
+    @Test func pruneRemovesExpiredMinutes() async throws {
+        let store = try temporaryStore()
+        var aggregator = MinuteAggregator()
+        let old = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = aggregator.add(makeSnapshot(at: old, apps: [makeApp("a", cpu: 50, memory: 100_000_000)]))
+        let flushed = aggregator.flush()
+        try await store.record(try #require(flushed), now: old)
+        try await store.prune(now: old + 2 * 86_400)
+        #expect(try await store.appSeries(appKey: "a", DateInterval(start: old - 60, end: old + 60)).isEmpty)
+    }
+}

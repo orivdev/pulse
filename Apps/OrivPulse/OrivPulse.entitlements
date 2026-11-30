@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Intentionally empty. Pulse needs no network, iCloud, camera or other entitlements in v1.
+	     It is not sandboxed because the App Sandbox blocks reading and quitting other apps;
+	     it ships as a notarized Developer ID app with the Hardened Runtime. -->
+</dict>
+</plist>

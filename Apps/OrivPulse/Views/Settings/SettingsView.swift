@@ -1,0 +1,208 @@
+import PulseCore
+import PulseDesign
+import SwiftUI
+import UserNotifications
+
+struct SettingsView: View {
+    @Environment(PulseModel.self) private var model
+
+    var body: some View {
+        TabView {
+            Tab("General", systemImage: "gearshape") { GeneralSettings() }
+            Tab("Menu Bar", systemImage: "menubar.rectangle") { MenuBarSettings() }
+            Tab("Alerts", systemImage: "bell.badge") { AlertSettings() }
+            Tab("Privacy", systemImage: "hand.raised") { PrivacySettings() }
+        }
+        .frame(width: 560)
+        .frame(minHeight: 420)
+        .background { WindowVisibilityReader { model.setVisible($0, surface: "settings") } }
+    }
+}
+
+private struct GeneralSettings: View {
+    @Environment(PulseSettings.self) private var settings
+    @State private var openAtLogin = LoginItem.isEnabled
+    @State private var loginError: String?
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            Section {
+                Toggle("Open Oriv Pulse at login", isOn: $openAtLogin)
+                    .onChange(of: openAtLogin) { _, enabled in
+                        do {
+                            try LoginItem.set(enabled)
+                            loginError = nil
+                        } catch {
+                            loginError = error.localizedDescription
+                            openAtLogin = LoginItem.isEnabled
+                        }
+                    }
+                if LoginItem.needsApproval {
+                    Button("Approve in System Settings…") { LoginItem.openSystemSettings() }
+                }
+                if let loginError {
+                    Text(loginError).font(PulseType.caption).foregroundStyle(StatusLevel.critical.color)
+                }
+                Toggle("Show the window when Oriv Pulse opens", isOn: $settings.openWindowAtLaunch)
+                Toggle("Hide the Dock icon when the window is closed", isOn: $settings.hideDockIconWhenClosed)
+            } footer: {
+                Text("Pulse keeps monitoring from the menu bar after you close its window. History only covers the time Pulse is running.")
+            }
+            Section("Sampling") {
+                Picker("Measure every", selection: $settings.sampleInterval) {
+                    Text("2 seconds").tag(2.0)
+                    Text("5 seconds").tag(5.0)
+                    Text("10 seconds").tag(10.0)
+                }
+                Text("More frequent sampling makes live numbers more responsive and costs slightly more energy.")
+                    .font(PulseType.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { openAtLogin = LoginItem.isEnabled }
+    }
+}
+
+private struct MenuBarSettings: View {
+    @Environment(PulseSettings.self) private var settings
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            Picker("Show in the menu bar", selection: $settings.menuBarDisplay) {
+                ForEach(PulseSettings.MenuBarDisplay.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.radioGroup)
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct AlertSettings: View {
+    @Environment(PulseSettings.self) private var settings
+    @Environment(PulseModel.self) private var model
+    @State private var authorization: UNAuthorizationStatus = .notDetermined
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            Section {
+                Toggle("Send alerts", isOn: $settings.alertRules.isEnabled)
+                if authorization == .denied {
+                    Label("Notifications are turned off for Oriv Pulse in System Settings.", systemImage: "bell.slash")
+                        .font(PulseType.caption).foregroundStyle(StatusLevel.elevated.color)
+                } else if authorization == .notDetermined {
+                    Button("Allow Notifications…") {
+                        Task { _ = await NotificationManager.requestAuthorization(); await refresh() }
+                    }
+                }
+            }
+            Section("High CPU") {
+                LabeledContent("Alert when an app uses more than") {
+                    Stepper(value: $settings.alertRules.cpuThreshold, in: 30...800, step: 10) {
+                        Text("\(Int(settings.alertRules.cpuThreshold))%").monospacedDigit()
+                    }
+                }
+                Picker("for at least", selection: $settings.alertRules.cpuDuration) {
+                    Text("1 minute").tag(60.0)
+                    Text("3 minutes").tag(180.0)
+                    Text("5 minutes").tag(300.0)
+                    Text("10 minutes").tag(600.0)
+                    Text("30 minutes").tag(1800.0)
+                }
+                Text("100% is one full CPU core, the same scale Activity Monitor uses.")
+                    .font(PulseType.caption).foregroundStyle(.secondary)
+            }
+            Section("Memory") {
+                Toggle("Alert when memory pressure stays elevated", isOn: $settings.alertRules.memoryPressureAlerts)
+            }
+            Section("Quiet hours") {
+                Toggle("Don't send alerts during quiet hours", isOn: $settings.alertRules.quietHoursEnabled)
+                if settings.alertRules.quietHoursEnabled {
+                    DatePicker("From", selection: minutesBinding(\.quietStart), displayedComponents: .hourAndMinute)
+                    DatePicker("To", selection: minutesBinding(\.quietEnd), displayedComponents: .hourAndMinute)
+                }
+            }
+            if !settings.alertRules.mutedAppKeys.isEmpty {
+                Section("Muted apps") {
+                    ForEach(settings.alertRules.mutedAppKeys.sorted(), id: \.self) { key in
+                        HStack {
+                            Text(model.app(forKey: key)?.name ?? (key as NSString).lastPathComponent)
+                            Spacer()
+                            Button("Unmute") { settings.alertRules.mutedAppKeys.remove(key) }
+                        }
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .task { await refresh() }
+    }
+
+    private func refresh() async { authorization = await NotificationManager.authorizationStatus() }
+
+    private func minutesBinding(_ keyPath: WritableKeyPath<AlertRules, Int>) -> Binding<Date> {
+        Binding {
+            Calendar.current.startOfDay(for: .now).addingTimeInterval(TimeInterval(settings.alertRules[keyPath: keyPath] * 60))
+        } set: { date in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            settings.alertRules[keyPath: keyPath] = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        }
+    }
+}
+
+/// Shows, live, that Pulse makes no network connections, and where data lives.
+private struct PrivacySettings: View {
+    @Environment(PulseModel.self) private var model
+    @Environment(PulseSettings.self) private var settings
+    @State private var confirmDelete = false
+
+    var body: some View {
+        @Bindable var settings = settings
+        Form {
+            Section {
+                LabeledContent("Network connections right now") {
+                    HStack(spacing: PulseSpacing.xs) {
+                        Image(systemName: model.ownSockets.internet == 0 ? StatusLevel.normal.symbol : StatusLevel.elevated.symbol)
+                            .foregroundStyle(model.ownSockets.internet == 0 ? StatusLevel.normal.color : StatusLevel.elevated.color)
+                        Text("\(model.ownSockets.internet)").monospacedDigit()
+                    }
+                }
+                Text("Oriv Pulse has no servers, accounts, analytics or tracking. This version never connects to the internet: everything it measures stays on this Mac. You can confirm this independently with a firewall such as LuLu or Little Snitch.")
+                    .font(PulseType.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } header: {
+                Text("Network")
+            }
+            Section("History") {
+                Toggle("Record usage history", isOn: $settings.recordHistory)
+                LabeledContent("Stored at") {
+                    Button(model.store.map { ($0.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath } ?? "Unavailable") {
+                        if let url = model.store?.url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    }
+                    .buttonStyle(.link)
+                    .help("Show in Finder")
+                }
+                LabeledContent("Size", value: PulseFormat.bytes(model.store?.sizeOnDisk() ?? 0))
+                LabeledContent("Kept for", value: "24 hours of detail, 30 days of hourly summaries")
+                if let error = model.storeError {
+                    Text(error).font(PulseType.caption).foregroundStyle(StatusLevel.critical.color)
+                }
+                Button("Delete All History…", role: .destructive) { confirmDelete = true }
+            }
+            Section("Pulse's own usage") {
+                if let own = model.ownUsage {
+                    LabeledContent("CPU", value: PulseFormat.percent(own.cpuPercent))
+                    LabeledContent("Memory", value: PulseFormat.bytes(own.memoryBytes))
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .confirmationDialog("Delete all history on this Mac?", isPresented: $confirmDelete) {
+            Button("Delete All History", role: .destructive) { Task { await model.deleteHistory() } }
+        } message: {
+            Text("This permanently removes every recorded minute, hourly summary and alert. Live monitoring continues.")
+        }
+    }
+}

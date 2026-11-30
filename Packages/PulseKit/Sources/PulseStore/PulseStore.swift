@@ -1,0 +1,353 @@
+import Foundation
+import PulseCore
+
+public struct SystemPoint: Sendable, Identifiable, Hashable {
+    public var id: Date { date }
+    public let date: Date
+    public let cpuAverage: Double
+    public let cpuMax: Double
+    public let memoryUsed: Double
+    public let memoryTotal: Double
+    public let pressure: MemoryPressure
+}
+
+public struct AppPoint: Sendable, Identifiable, Hashable {
+    public var id: Date { date }
+    public let date: Date
+    public let cpuAverage: Double
+    public let cpuMax: Double
+    public let memoryAverage: Double
+    public let memoryMax: Double
+}
+
+public struct AppUsageSummary: Sendable, Identifiable, Hashable {
+    public var id: String { appKey }
+    public let appKey: String
+    public let name: String
+    public let bundleID: String?
+    public let bundlePath: String?
+    public let kind: ProcessKind
+    public let cpuSeconds: Double
+    public let cpuMax: Double
+    public let memoryAverage: Double
+    public let memoryMax: Double
+    public let energyAverage: Double
+    /// Minutes in which the app was recorded.
+    public let activeMinutes: Int
+
+    /// Average CPU while the app was running, as percent of one core.
+    public var cpuAverageWhileActive: Double {
+        activeMinutes == 0 ? 0 : cpuSeconds / Double(activeMinutes * 60) * 100
+    }
+}
+
+public struct StoredEvent: Sendable, Identifiable, Hashable {
+    public let id: Int64
+    public let date: Date
+    public let kind: String
+    public let appKey: String?
+    public let title: String
+    public let message: String
+}
+
+public struct RetentionPolicy: Sendable {
+    public var minutes: TimeInterval = 26 * 3600
+    public var hours: TimeInterval = 31 * 86_400
+    public var events: TimeInterval = 31 * 86_400
+    public init() {}
+}
+
+/// Local history database. Everything stays in the user's Library folder on this Mac.
+///
+/// Minute rows feed the 24-hour views; hourly roll-ups (kept 31 days) are written
+/// now so 7- and 30-day views have data from day one.
+public actor PulseStore {
+    public nonisolated let url: URL
+    private let db: SQLiteConnection
+    private let retention: RetentionPolicy
+    private var lastPrune: Date = .distantPast
+    /// App rows already written, so unchanged apps aren't rewritten every minute.
+    private var writtenApps: [String: WrittenApp] = [:]
+
+    private struct WrittenApp: Equatable {
+        var name: String
+        var bundleID: String?
+        var bundlePath: String?
+        var kind: ProcessKind
+        /// `last_seen` is refreshed at most hourly.
+        var hour: Int64
+    }
+
+    public static func defaultURL() throws -> URL {
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                                  appropriateFor: nil, create: true)
+        let folder = support.appending(path: "Oriv Pulse", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appending(path: "history.sqlite")
+    }
+
+    public init(url: URL, retention: RetentionPolicy = RetentionPolicy()) throws {
+        self.url = url
+        self.retention = retention
+        db = try SQLiteConnection(path: url.path)
+        try db.execute("""
+        PRAGMA journal_mode = WAL;
+        PRAGMA synchronous = NORMAL;
+        CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+        CREATE TABLE IF NOT EXISTS apps (
+            app_key TEXT PRIMARY KEY, name TEXT NOT NULL, bundle_id TEXT, bundle_path TEXT,
+            kind TEXT NOT NULL, last_seen INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS app_minutes (
+            ts INTEGER NOT NULL, app_key TEXT NOT NULL, cpu_avg REAL, cpu_max REAL, cpu_seconds REAL,
+            mem_avg REAL, mem_max REAL, disk_read REAL, disk_write REAL, energy REAL,
+            procs INTEGER, samples INTEGER, PRIMARY KEY (ts, app_key)) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS app_minutes_by_app ON app_minutes (app_key, ts);
+        CREATE TABLE IF NOT EXISTS app_hours (
+            ts INTEGER NOT NULL, app_key TEXT NOT NULL, cpu_avg REAL, cpu_max REAL, cpu_seconds REAL,
+            mem_avg REAL, mem_max REAL, disk_read REAL, disk_write REAL, energy REAL,
+            procs INTEGER, samples INTEGER, minutes INTEGER, PRIMARY KEY (ts, app_key)) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS app_hours_by_app ON app_hours (app_key, ts);
+        CREATE TABLE IF NOT EXISTS system_minutes (
+            ts INTEGER PRIMARY KEY, cpu_avg REAL, cpu_max REAL, mem_used_avg REAL, mem_used_max REAL,
+            mem_total REAL, pressure_max INTEGER, swap_used REAL, net_in REAL, net_out REAL, samples INTEGER);
+        CREATE TABLE IF NOT EXISTS system_hours (
+            ts INTEGER PRIMARY KEY, cpu_avg REAL, cpu_max REAL, mem_used_avg REAL, mem_used_max REAL,
+            mem_total REAL, pressure_max INTEGER, swap_used REAL, net_in REAL, net_out REAL, samples INTEGER);
+        CREATE TABLE IF NOT EXISTS events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
+            app_key TEXT, title TEXT NOT NULL, message TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS events_by_time ON events (ts);
+        """)
+    }
+
+    // MARK: Writing
+
+    public func record(_ record: MinuteRecord, now: Date = Date()) throws {
+        try self.record([record], now: now)
+    }
+
+    /// Writes several minutes in one transaction. Batching while no history is on screen means
+    /// fewer disk writes and log flushes, which saves energy.
+    public func record(_ records: [MinuteRecord], now: Date = Date()) throws {
+        guard !records.isEmpty else { return }
+        try db.transaction {
+            for record in records {
+                try insert(record)
+            }
+            if let latest = records.map(\.minute).max() {
+                try rollUpHours(through: latest)
+            }
+        }
+        if now.timeIntervalSince(lastPrune) > 3600 {
+            try prune(now: now)
+            lastPrune = now
+        }
+    }
+
+    private func insert(_ record: MinuteRecord) throws {
+        do {
+            let upsertApp = try db.prepare("""
+            INSERT INTO apps (app_key, name, bundle_id, bundle_path, kind, last_seen) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(app_key) DO UPDATE SET name = excluded.name, bundle_id = excluded.bundle_id,
+                bundle_path = excluded.bundle_path, kind = excluded.kind, last_seen = excluded.last_seen
+            """)
+            let insertMinute = try db.prepare("""
+            INSERT OR REPLACE INTO app_minutes
+            (ts, app_key, cpu_avg, cpu_max, cpu_seconds, mem_avg, mem_max, disk_read, disk_write, energy, procs, samples)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """)
+            for app in record.apps {
+                let written = WrittenApp(name: app.name, bundleID: app.bundleID, bundlePath: app.bundlePath,
+                                         kind: app.kind, hour: record.minute / 3600)
+                if writtenApps[app.appKey] != written {
+                    try upsertApp.run([.text(app.appKey), .text(app.name), app.bundleID.map(Statement.Value.text) ?? .null,
+                                       app.bundlePath.map(Statement.Value.text) ?? .null, .text(app.kind.rawValue),
+                                       .int(record.minute)])
+                    writtenApps[app.appKey] = written
+                }
+                try insertMinute.run([.int(record.minute), .text(app.appKey), .double(app.cpuAverage),
+                                      .double(app.cpuMax), .double(app.cpuSeconds), .double(app.memoryAverage),
+                                      .double(app.memoryMax), .double(app.diskRead), .double(app.diskWrite),
+                                      .double(app.energy), .int(Int64(app.processes)), .int(Int64(app.samples))])
+            }
+            let sys = record.system
+            try db.prepare("""
+            INSERT OR REPLACE INTO system_minutes
+            (ts, cpu_avg, cpu_max, mem_used_avg, mem_used_max, mem_total, pressure_max, swap_used, net_in, net_out, samples)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """).run([.int(record.minute), .double(sys.cpuAverage), .double(sys.cpuMax),
+                      .double(sys.memoryUsedAverage), .double(sys.memoryUsedMax), .double(sys.memoryTotal),
+                      .int(Int64(sys.pressureMax.rawValue)), .double(sys.swapUsed), .double(sys.networkIn),
+                      .double(sys.networkOut), .int(Int64(sys.samples))])
+        }
+    }
+
+    /// Writes hourly roll-ups for every hour that ended at or before `minute`.
+    private func rollUpHours(through minute: Int64) throws {
+        let currentHour = minute / 3600 * 3600
+        let last = try db.prepare("SELECT value FROM meta WHERE key = 'rolled_through'")
+            .query { Int64($0.text(0) ?? "") }.first ?? nil
+        var hour: Int64
+        if let last {
+            hour = last + 3600
+        } else {
+            let firstMinute = try db.prepare("SELECT MIN(ts) FROM system_minutes").query { $0.int(0) }.first ?? 0
+            hour = firstMinute > 0 ? firstMinute / 3600 * 3600 : currentHour
+        }
+        // Never walk more than the retention window (e.g. after a long time without running).
+        hour = max(hour, currentHour - Int64(retention.hours))
+        while hour < currentHour {
+            let range: [Statement.Value] = [.int(hour), .int(hour + 3600)]
+            try db.prepare("""
+            INSERT OR REPLACE INTO app_hours
+            SELECT ?1, app_key, AVG(cpu_avg), MAX(cpu_max), SUM(cpu_seconds),
+                   AVG(mem_avg), MAX(mem_max), AVG(disk_read), AVG(disk_write),
+                   AVG(energy), MAX(procs), SUM(samples), COUNT(*)
+            FROM app_minutes WHERE ts >= ?1 AND ts < ?2 GROUP BY app_key
+            """).run(range)
+            try db.prepare("""
+            INSERT OR REPLACE INTO system_hours
+            SELECT ?1, AVG(cpu_avg), MAX(cpu_max),
+                   AVG(mem_used_avg), MAX(mem_used_max), MAX(mem_total),
+                   MAX(pressure_max), MAX(swap_used), AVG(net_in), AVG(net_out), SUM(samples)
+            FROM system_minutes WHERE ts >= ?1 AND ts < ?2 HAVING COUNT(*) > 0
+            """).run(range)
+            hour += 3600
+        }
+        try db.prepare("INSERT OR REPLACE INTO meta (key, value) VALUES ('rolled_through', ?)")
+            .run([.text(String(currentHour - 3600))])
+    }
+
+    public func prune(now: Date = Date()) throws {
+        let current = now.timeIntervalSince1970
+        try db.prepare("DELETE FROM app_minutes WHERE ts < ?").run([.int(Int64(current - retention.minutes))])
+        try db.prepare("DELETE FROM system_minutes WHERE ts < ?").run([.int(Int64(current - retention.minutes))])
+        try db.prepare("DELETE FROM app_hours WHERE ts < ?").run([.int(Int64(current - retention.hours))])
+        try db.prepare("DELETE FROM system_hours WHERE ts < ?").run([.int(Int64(current - retention.hours))])
+        try db.prepare("DELETE FROM events WHERE ts < ?").run([.int(Int64(current - retention.events))])
+        try db.execute("DELETE FROM apps WHERE app_key NOT IN (SELECT app_key FROM app_hours) AND app_key NOT IN (SELECT app_key FROM app_minutes)")
+        writtenApps = [:]
+    }
+
+    public func addEvent(kind: String, appKey: String?, title: String, message: String, at date: Date = Date()) throws {
+        try db.prepare("INSERT INTO events (ts, kind, app_key, title, message) VALUES (?, ?, ?, ?, ?)")
+            .run([.int(Int64(date.timeIntervalSince1970)), .text(kind), appKey.map(Statement.Value.text) ?? .null,
+                  .text(title), .text(message)])
+    }
+
+    /// Permanently deletes all recorded history on this Mac.
+    public func deleteAll() throws {
+        try db.transaction {
+            for table in ["apps", "app_minutes", "app_hours", "system_minutes", "system_hours", "events", "meta"] {
+                try db.execute("DELETE FROM \(table)")
+            }
+        }
+        writtenApps = [:]
+        try db.execute("VACUUM")
+    }
+
+    // MARK: Reading
+
+    /// Uses minute rows for spans up to 26 hours, hourly roll-ups beyond.
+    private func usesMinutes(_ interval: DateInterval) -> Bool { interval.duration <= retention.minutes }
+
+    public func systemSeries(_ interval: DateInterval) throws -> [SystemPoint] {
+        let table = usesMinutes(interval) ? "system_minutes" : "system_hours"
+        return try db.prepare("""
+        SELECT ts, cpu_avg, cpu_max, mem_used_avg, mem_total, pressure_max FROM \(table)
+        WHERE ts >= ? AND ts <= ? ORDER BY ts
+        """).query(range(interval)) { row in
+            SystemPoint(date: Date(timeIntervalSince1970: TimeInterval(row.int(0))), cpuAverage: row.double(1),
+                        cpuMax: row.double(2), memoryUsed: row.double(3), memoryTotal: row.double(4),
+                        pressure: MemoryPressure(rawValue: Int(row.int(5))) ?? .normal)
+        }
+    }
+
+    public func appSeries(appKey: String, _ interval: DateInterval) throws -> [AppPoint] {
+        let table = usesMinutes(interval) ? "app_minutes" : "app_hours"
+        return try db.prepare("""
+        SELECT ts, cpu_avg, cpu_max, mem_avg, mem_max FROM \(table)
+        WHERE app_key = ? AND ts >= ? AND ts <= ? ORDER BY ts
+        """).query([.text(appKey)] + range(interval)) { row in
+            AppPoint(date: Date(timeIntervalSince1970: TimeInterval(row.int(0))), cpuAverage: row.double(1),
+                     cpuMax: row.double(2), memoryAverage: row.double(3), memoryMax: row.double(4))
+        }
+    }
+
+    public func topApps(_ interval: DateInterval, limit: Int = 50) throws -> [AppUsageSummary] {
+        let minutes = usesMinutes(interval)
+        let table = minutes ? "app_minutes" : "app_hours"
+        let active = minutes ? "COUNT(*)" : "SUM(m.minutes)"
+        // Each minute counts equally; an hourly row counts for the minutes it covers.
+        let memory = minutes ? "AVG(m.mem_avg)" : "SUM(m.mem_avg * m.minutes) / SUM(m.minutes)"
+        return try db.prepare("""
+        SELECT m.app_key, a.name, a.bundle_id, a.bundle_path, a.kind, SUM(m.cpu_seconds), MAX(m.cpu_max),
+               \(memory), MAX(m.mem_max), AVG(m.energy), \(active)
+        FROM \(table) m JOIN apps a ON a.app_key = m.app_key
+        WHERE m.ts >= ? AND m.ts <= ?
+        GROUP BY m.app_key ORDER BY SUM(m.cpu_seconds) DESC LIMIT ?
+        """).query(range(interval) + [.int(Int64(limit))], row: Self.summary)
+    }
+
+    /// The apps that used the most CPU (and memory) in the minute containing `date`:
+    /// the answer to "what caused this spike?".
+    public func appsAt(_ date: Date, limit: Int = 8) throws -> [AppUsageSummary] {
+        let minute = Int64(date.timeIntervalSince1970) / 60 * 60
+        return try db.prepare("""
+        SELECT m.app_key, a.name, a.bundle_id, a.bundle_path, a.kind, m.cpu_seconds, m.cpu_max,
+               m.mem_avg, m.mem_max, m.energy, 1
+        FROM app_minutes m JOIN apps a ON a.app_key = m.app_key
+        WHERE m.ts = ? ORDER BY m.cpu_avg DESC LIMIT ?
+        """).query([.int(minute), .int(Int64(limit))], row: Self.summary)
+    }
+
+    public func events(_ interval: DateInterval) throws -> [StoredEvent] {
+        try db.prepare("""
+        SELECT id, ts, kind, app_key, title, message FROM events WHERE ts >= ? AND ts <= ? ORDER BY ts DESC
+        """).query(range(interval)) { row in
+            StoredEvent(id: row.int(0), date: Date(timeIntervalSince1970: TimeInterval(row.int(1))),
+                        kind: row.text(2) ?? "", appKey: row.text(3), title: row.text(4) ?? "",
+                        message: row.text(5) ?? "")
+        }
+    }
+
+    /// CSV of per-app minute rows, for export.
+    public func exportCSV(_ interval: DateInterval) throws -> String {
+        var lines = ["timestamp,app,bundle_id,kind,cpu_avg_percent,cpu_max_percent,cpu_seconds,memory_avg_bytes,memory_max_bytes,disk_read_bps,disk_write_bps,energy_w,processes"]
+        let formatter = ISO8601DateFormatter()
+        let rows = try db.prepare("""
+        SELECT m.ts, a.name, a.bundle_id, a.kind, m.cpu_avg, m.cpu_max, m.cpu_seconds, m.mem_avg, m.mem_max,
+               m.disk_read, m.disk_write, m.energy, m.procs
+        FROM app_minutes m JOIN apps a ON a.app_key = m.app_key
+        WHERE m.ts >= ? AND m.ts <= ? ORDER BY m.ts, a.name
+        """).query(range(interval)) { row -> String in
+            func quoted(_ value: String?) -> String { "\"" + (value ?? "").replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
+            let date = formatter.string(from: Date(timeIntervalSince1970: TimeInterval(row.int(0))))
+            return [date, quoted(row.text(1)), quoted(row.text(2)), row.text(3) ?? "",
+                    String(format: "%.2f", row.double(4)), String(format: "%.2f", row.double(5)),
+                    String(format: "%.2f", row.double(6)), String(Int64(row.double(7))), String(Int64(row.double(8))),
+                    String(format: "%.0f", row.double(9)), String(format: "%.0f", row.double(10)),
+                    String(format: "%.3f", row.double(11)), String(row.int(12))].joined(separator: ",")
+        }
+        lines.append(contentsOf: rows)
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Size on disk including the write-ahead log.
+    public nonisolated func sizeOnDisk() -> UInt64 {
+        [url.path, url.path + "-wal", url.path + "-shm"].reduce(0) { total, path in
+            total + ((try? FileManager.default.attributesOfItem(atPath: path)[.size] as? UInt64) ?? 0)
+        }
+    }
+
+    private func range(_ interval: DateInterval) -> [Statement.Value] {
+        [.int(Int64(interval.start.timeIntervalSince1970)), .int(Int64(interval.end.timeIntervalSince1970))]
+    }
+
+    private static func summary(_ row: Statement) -> AppUsageSummary {
+        AppUsageSummary(appKey: row.text(0) ?? "", name: row.text(1) ?? "", bundleID: row.text(2),
+                        bundlePath: row.text(3), kind: ProcessKind(rawValue: row.text(4) ?? "") ?? .background,
+                        cpuSeconds: row.double(5), cpuMax: row.double(6), memoryAverage: row.double(7),
+                        memoryMax: row.double(8), energyAverage: row.double(9), activeMinutes: Int(row.double(10)))
+    }
+}
