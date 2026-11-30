@@ -2,19 +2,25 @@
 
 ## The promise
 
-> No server of ours ever receives your data. No accounts, no analytics, no tracking. Your stats stay on your Mac. (Optional iCloud sync, planned for v2, will store data end-to-end encrypted in your own private iCloud, which we can't access.)
+> No server of ours ever receives your data. The only thing Pulse ever fetches is its own update feed. No accounts, no analytics, no tracking. Your stats stay on your Mac. (Optional iCloud sync, planned for v2, will store data end-to-end encrypted in your own private iCloud, which we can't access.)
 
-## Every network connection v1 can make
+## Every network connection Pulse can make
 
-**None.** Version 1 contains no networking code and no third-party code: no analytics, crash reporting or update framework. The entitlements file is empty.
+**One: update checks.** Release builds use [Sparkle](https://sparkle-project.org) to check `https://oriv.dev/pulse/appcast.xml`, a static file, and, when a newer version exists, to download the DMG it names.
 
-When Sparkle updates (v1.x) and iCloud sync or local-network pairing (v2) are added, each one will be listed here before release, along with a setting that turns it off.
+- **When:** at most once a day, and only after you agree. Sparkle asks on the second launch; Settings ▸ General ▸ Updates turns automatic checks on or off at any time. With them off, Pulse never connects to anything unless you choose **Check for Updates…**.
+- **What is sent:** an ordinary HTTPS request whose User-Agent names Oriv Pulse, its version and Sparkle's. Sparkle's system profile (`SUEnableSystemProfiling`) is off, so no hardware, macOS or usage details are sent. oriv.dev is hosted on GitHub Pages, which, like any web host, sees the request's IP address. There's no account, identifier or cookie.
+- **What is verified:** every update must be signed with Oriv's EdDSA key (the public half is in the app as `SUPublicEDKey`) and with the same Developer ID as the installed app, so a tampered download is refused.
+
+Debug builds have no feed URL and never start the updater. Sparkle is the only third-party code in Pulse.
+
+iCloud sync and local-network pairing (v2) will be listed here before release, along with a setting that turns each off.
 
 ## How anyone can verify it
 
-1. **In the app.** Settings ▸ Privacy shows Pulse's own internet sockets (IPv4/IPv6) right now, and lists every one seen since Pulse opened with its protocol and remote address. They are read from the kernel with `proc_pidinfo(PROC_PIDLISTFDS)` at every full scan (every 5–15 seconds), so a connection shorter than that could be missed; a firewall catches those. In v1 the list is always empty.
-2. **With a firewall.** In LuLu (free, open source) or Little Snitch, Pulse never appears.
-3. **From the command line.** Run `lsof -i -a -p $(pgrep -f "Oriv Pulse.app/Contents/MacOS")`. It prints nothing.
+1. **In the app.** Settings ▸ Privacy shows Pulse's own internet sockets (IPv4/IPv6) right now, and lists every one seen since Pulse opened with its protocol and remote address. They are read from the kernel with `proc_pidinfo(PROC_PIDLISTFDS)` at every full scan (every 5–15 seconds), so a connection shorter than that could be missed; a firewall catches those. With automatic update checks off, the list stays empty; with them on, it shows oriv.dev's address after a check.
+2. **With a firewall.** In LuLu (free, open source) or Little Snitch, Pulse appears only for oriv.dev, and only when it checks for updates. Blocking it there is safe.
+3. **From the command line.** Run `lsof -i -a -p $(pgrep -f "Oriv Pulse.app/Contents/MacOS")`. Apart from a moment during an update check, it prints nothing.
 4. **From the signature.** Run `codesign -d --entitlements - "Oriv Pulse.app"`. It shows no network, iCloud or other entitlements.
 
 ## What is stored, and where

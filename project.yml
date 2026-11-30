@@ -7,6 +7,9 @@ options:
 packages:
   PulseKit:
     path: Packages/PulseKit
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
 settings:
   base:
     SWIFT_VERSION: '6.0'
@@ -14,12 +17,20 @@ settings:
     MARKETING_VERSION: '1.0.0'
     CURRENT_PROJECT_VERSION: '1'
     CODE_SIGN_STYLE: Manual
-    # Ad-hoc signing for local builds. Release distribution re-signs with the
-    # Developer ID Application identity and notarizes (see docs/release.md).
+    # Ad-hoc signing for local builds. scripts/release.sh archives with the Developer ID
+    # Application identity and notarizes (see docs/release.md).
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ''
     ENABLE_HARDENED_RUNTIME: YES
     DEAD_CODE_STRIPPING: YES
+    # Sparkle updates only Release builds. An empty feed leaves the updater off (Debug, tests, snapshots).
+    PULSE_SPARKLE_FEED_URL: ''
+    # Public half of the update-signing key (shared with Oriv Browser); the private half stays in the
+    # release Mac's login keychain (Sparkle account "ed25519").
+    PULSE_SPARKLE_PUBLIC_KEY: gzqYliM9/Slk6RIOYgAEetaUnbORXPtrXa/BTuhjBCY=
+  configs:
+    Release:
+      PULSE_SPARKLE_FEED_URL: https://oriv.dev/pulse/appcast.xml
 targets:
   OrivPulse:
     type: application
@@ -38,6 +49,17 @@ targets:
       product: PulseStore
     - package: PulseKit
       product: PulseDesign
+    - package: Sparkle
+      product: Sparkle
+    info:
+      path: Apps/OrivPulse/Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        SUFeedURL: "$(PULSE_SPARKLE_FEED_URL)"
+        SUPublicEDKey: "$(PULSE_SPARKLE_PUBLIC_KEY)"
+        SUEnableSystemProfiling: false
+        SUScheduledCheckInterval: 86400
     settings:
       base:
         PRODUCT_NAME: Oriv Pulse

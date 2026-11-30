@@ -60,10 +60,51 @@ private struct GeneralSettings: View {
             } footer: {
                 Text("More frequent sampling makes live numbers more responsive and costs slightly more energy. While no Pulse window is open, apps are measured every 15 seconds; history averages are just as accurate.")
             }
+            UpdateSettings()
         }
         .formStyle(.grouped)
         .onAppear { openAtLogin = LoginItem.isEnabled }
     }
+}
+
+/// Software updates. Builds without an update feed (Debug) show only the version.
+private struct UpdateSettings: View {
+    @State private var updater = Updater.shared
+
+    var body: some View {
+        Section {
+            if updater.isAvailable {
+                Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
+                Toggle("Download and install updates automatically", isOn: $updater.automaticallyDownloads)
+                    .disabled(!updater.automaticallyChecks)
+            }
+            LabeledContent("Version", value: Self.version)
+            if updater.isAvailable {
+                LabeledContent("Last checked") {
+                    if let lastCheck = updater.lastCheck {
+                        Text(lastCheck, format: .relative(presentation: .named))
+                    } else {
+                        Text("Never")
+                    }
+                }
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates)
+            }
+        } header: {
+            Text("Updates")
+        } footer: {
+            if updater.isAvailable {
+                Text("Pulse asks oriv.dev once a day whether there's a newer version. The request contains only Pulse's version; nothing about this Mac or how you use it is sent. With automatic checks off, Pulse never connects to the internet unless you choose Check for Updates.")
+            }
+        }
+    }
+
+    static let version: String = {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
+    }()
 }
 
 private struct MenuBarSettings: View {
@@ -165,7 +206,7 @@ private struct AlertSettings: View {
     }
 }
 
-/// Shows, live, that Pulse makes no network connections, and where data lives.
+/// Shows, live, every network connection Pulse makes (only update checks), and where data lives.
 struct PrivacySettings: View {
     @Environment(PulseModel.self) private var model
     @Environment(PulseSettings.self) private var settings
@@ -189,7 +230,7 @@ struct PrivacySettings: View {
                         LabeledContent(connection.transport) { Text(connection.remote).monospacedDigit().textSelection(.enabled) }
                     }
                 }
-                Text("Oriv Pulse has no servers, accounts, analytics or tracking. This version never connects to the internet: everything it measures stays on this Mac. Pulse checks its own connections every few seconds and lists any it finds here. You can confirm this independently with a firewall such as LuLu or Little Snitch.")
+                Text("Oriv Pulse has no accounts, analytics or tracking, and everything it measures stays on this Mac. Its only connection is to oriv.dev, to check for updates, and only if you allow it (General ▸ Updates). Pulse checks its own connections every few seconds and lists any it finds here. You can confirm this independently with a firewall such as LuLu or Little Snitch.")
                     .font(PulseType.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             } header: {

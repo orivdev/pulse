@@ -41,7 +41,10 @@ struct OrivPulseApp: App {
         .defaultLaunchBehavior(launchBehavior)
         // The "Show the window when Oriv Pulse opens" setting decides, not window restoration.
         .restorationBehavior(.disabled)
-        .commands { PulseCommands(model: model) }
+        .commands {
+            PulseCommands(model: model)
+            CheckForUpdatesCommand()
+        }
 
         MenuBarExtra {
             MenuBarPanel()
@@ -91,7 +94,16 @@ struct PulseCommands: Commands {
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     static weak var model: PulseModel?
 
+    /// `kill`, `pkill` and installers send SIGTERM. Quitting normally instead saves the minutes not yet
+    /// written to history and lets a downloaded update install.
+    private var terminateSignal: DispatchSourceSignal?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+        source.resume()
+        terminateSignal = source
         UNUserNotificationCenter.current().delegate = self
         NotificationManager.registerCategories()
         #if DEBUG
