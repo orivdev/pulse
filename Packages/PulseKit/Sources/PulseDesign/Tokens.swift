@@ -2,39 +2,26 @@ import AppKit
 import PulseCore
 import SwiftUI
 
-// Shared Oriv tokens (same scale as Oriv Browser) so the product family feels consistent.
+// The shared Oriv scale (spacing, radius, Mac text styles, outlines) comes from OrivKit, the same
+// values Oriv Browser uses. Pulse keeps its own names as aliases; Pulse-only tokens stay here.
+@_exported import OrivDesign
 
-public enum PulseSpacing {
-    public static let xxs: CGFloat = 2
-    public static let xs: CGFloat = 4
-    public static let small: CGFloat = 8
-    public static let medium: CGFloat = 12
-    public static let large: CGFloat = 16
-    public static let larger: CGFloat = 20
-    public static let xl: CGFloat = 24
-    public static let xxl: CGFloat = 32
-}
+public typealias PulseSpacing = OrivSpacing
 
-public enum PulseRadius {
-    public static let badge: CGFloat = 6
-    public static let control: CGFloat = 8
-    public static let tile: CGFloat = 10
-    public static let panel: CGFloat = 12
-    public static let card: CGFloat = 14
-}
+public typealias PulseRadius = OrivRadius
 
 /// Mac text styles. Numbers always use monospaced digits so live values don't jitter.
 public enum PulseType {
     public static let heroTitle: Font = .system(size: 22, weight: .semibold)
-    public static let windowTitle: Font = .system(size: 17, weight: .semibold)
-    public static let title: Font = .system(size: 15, weight: .semibold)
-    public static let headline: Font = .system(size: 13, weight: .semibold)
-    public static let body: Font = .system(size: 13)
-    public static let bodyEmphasized: Font = .system(size: 13, weight: .medium)
-    public static let detail: Font = .system(size: 12)
-    public static let caption: Font = .system(size: 11)
-    public static let sectionLabel: Font = .system(size: 11, weight: .semibold)
-    public static let badge: Font = .system(size: 10, weight: .medium)
+    public static let windowTitle = OrivType.windowTitle
+    public static let title = OrivType.title
+    public static let headline = OrivType.headline
+    public static let body = OrivType.body
+    public static let bodyEmphasized = OrivType.bodyEmphasized
+    public static let detail = OrivType.detail
+    public static let caption = OrivType.caption
+    public static let sectionLabel = OrivType.sectionLabel
+    public static let badge = OrivType.badge
     public static let metricLarge: Font = .system(size: 26, weight: .semibold).monospacedDigit()
     public static let metricMedium: Font = .system(size: 17, weight: .semibold).monospacedDigit()
     public static let metricInline: Font = .system(size: 12).monospacedDigit()
@@ -66,10 +53,7 @@ public enum PulseMotion {
     }
 }
 
-public enum PulseOutline {
-    public static let hairline: CGFloat = 0.5
-    public static let enhanced: CGFloat = 1.5
-}
+public typealias PulseOutline = OrivOutline
 
 // MARK: Colour
 

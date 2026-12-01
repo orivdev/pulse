@@ -330,6 +330,13 @@ import Testing
 
 
 @Suite struct BrowserSitesTests {
+    /// The golden file in orivdev/kit (spec/web-processes-v1.json), byte for byte what Oriv Browser
+    /// writes. Installed versions of both apps depend on it; don't change it here alone.
+    @Test func readsTheSharedGoldenFile() throws {
+        let golden = #"{"processes":[{"pid":7,"sites":["apple.com","swift.org"]},{"pid":42,"sites":["github.com"]}],"version":1}"#
+        #expect(BrowserSites.parse(Data(golden.utf8)) == [7: ["apple.com", "swift.org"], 42: ["github.com"]])
+    }
+
     @Test func readsTheListOrivWrites() throws {
         let data = Data(#"{"processes":[{"pid":42,"sites":["github.com","youtube.com"]},{"pid":7,"sites":["apple.com"]}],"version":1}"#.utf8)
         let sites = try #require(BrowserSites.parse(data))

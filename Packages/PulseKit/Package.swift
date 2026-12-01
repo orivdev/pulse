@@ -9,6 +9,10 @@ let package = Package(
         .library(name: "PulseStore", targets: ["PulseStore"]),
         .library(name: "PulseDesign", targets: ["PulseDesign"]),
     ],
+    dependencies: [
+        // Shared Oriv design tokens, pinned to an exact tagged version (orivdev/kit).
+        .package(url: "https://github.com/orivdev/kit", exact: "0.1.0"),
+    ],
     targets: [
         // Process and system sampling, attribution, alert rules. No UI, no network.
         .target(name: "PulseCore"),
@@ -19,7 +23,7 @@ let package = Package(
             linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         // Design tokens and shared SwiftUI components.
-        .target(name: "PulseDesign", dependencies: ["PulseCore"]),
+        .target(name: "PulseDesign", dependencies: ["PulseCore", .product(name: "OrivDesign", package: "kit")]),
         .testTarget(name: "PulseCoreTests", dependencies: ["PulseCore"]),
         .testTarget(name: "PulseStoreTests", dependencies: ["PulseStore"]),
     ]

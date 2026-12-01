@@ -25,6 +25,10 @@ derived="build/release/DerivedData"
 [[ ! -e "$out" ]] || { echo "$out already exists. Remove it, or bump the version." >&2; exit 1; }
 [[ -z "$(git status --porcelain)" || -n "${PULSE_ALLOW_DIRTY:-}" ]] \
   || { echo "Commit your changes first; a release must match a commit." >&2; exit 1; }
+# Shared code must come from a tagged OrivKit, never a local checkout, so a release can be rebuilt.
+grep -Eq '\.package\(url: "https://github\.com/orivdev/kit", exact: "[0-9]+\.[0-9]+\.[0-9]+"\)' Packages/PulseKit/Package.swift \
+  && ! grep -Eq '\.package\(path:' Packages/PulseKit/Package.swift \
+  || { echo "Packages/PulseKit/Package.swift must pin orivdev/kit to an exact version, with no local packages." >&2; exit 1; }
 mkdir -p "$out" release
 log() { printf '\n== %s\n' "$*"; }
 
