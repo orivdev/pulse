@@ -2,7 +2,18 @@
 
 A native macOS performance monitor in the Oriv family. It shows what each app is doing to your Mac, keeps a private local history so you can explain yesterday's slowdown, and lets you quit what's misbehaving.
 
-Version 1.0.0 (v1 scope). macOS 26 or later, Apple silicon and Intel.
+Version 1.0.1. macOS 26 or later, Apple silicon and Intel. Free and open source under the [MIT License](LICENSE).
+
+## Download
+
+**[Download the latest release](https://github.com/santhoshbalaji/oriv-pulse/releases/latest)**: a DMG signed with Developer ID and notarized by Apple. Once you allow it, Pulse updates itself with [Sparkle](https://sparkle-project.org) (see **Updates** below).
+
+Each release lists the DMG's SHA-256 checksum. To verify a download:
+
+```sh
+shasum -a 256 OrivPulse-<version>.dmg
+spctl --assess --type open --context context:primary-signature -v OrivPulse-<version>.dmg
+```
 
 ## What v1 does
 
@@ -44,7 +55,7 @@ xcodebuild -project OrivPulse.xcodeproj -scheme OrivPulse -configuration Release
 open "build/mac/Build/Products/Release/Oriv Pulse.app"
 ```
 
-Debug builds use the bundle ID `dev.oriv.pulse.debug`, so their settings stay separate from Release. Local builds are signed ad hoc; `scripts/release.sh` makes the notarized Developer ID release (see `docs/release.md`).
+Debug builds use the bundle ID `dev.oriv.pulse.debug`, so their settings stay separate from Release. Local builds are signed ad hoc, so no Apple developer account is needed; they don't show Oriv Browser's site names, because macOS only lets apps from the same developer read Oriv's file without asking. `scripts/release.sh` makes the notarized Developer ID release (see `docs/release.md`).
 
 Tests (52, using Swift Testing):
 
@@ -93,3 +104,7 @@ Pulse shows its own usage in the sidebar footer and in Settings ▸ Privacy.
 - Per-app network usage and per-app GPU usage aren't available through public APIs.
 - Per-app power is an estimate based on macOS's per-process energy accounting and covers CPU work, not the display or most GPU work. Builds before this one read a counter (`ri_billed_energy`) that stays at zero for most work; that history is cleared once on upgrade.
 - The battery's power meter refreshes about once a minute, so "Mac power now" is the average over the latest minute.
+
+## Licence
+
+Oriv Pulse is released under the [MIT License](LICENSE). The Oriv and Oriv Pulse names and icons identify official builds; if you distribute a modified version, please give it a different name and icon. Sparkle is under its own [licence](https://github.com/sparkle-project/Sparkle/blob/2.x/LICENSE).

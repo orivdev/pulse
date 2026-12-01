@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 
 team="${PULSE_TEAM:-H8MS56JU2Z}"
 profile="${PULSE_NOTARY_PROFILE:-oriv-notary}"
-releases_repo="${PULSE_RELEASES_REPO:-santhoshbalaji/oriv-pulse-releases}"
+releases_repo="${PULSE_RELEASES_REPO:-santhoshbalaji/oriv-pulse}"
 feed="https://oriv.dev/pulse/appcast.xml"
 
 version=$(awk -F"'" '/MARKETING_VERSION:/ {print $2; exit}' project.yml)
