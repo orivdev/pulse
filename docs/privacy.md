@@ -6,7 +6,7 @@
 
 ## Every network connection Pulse can make
 
-**One: update checks.** Release builds use [Sparkle](https://sparkle-project.org) to check `https://oriv.dev/pulse/appcast.xml`, a static file, and, when a newer version exists, to download the DMG it names from GitHub Releases (`github.com/santhoshbalaji/oriv-pulse`).
+**One: update checks.** Release builds use [Sparkle](https://sparkle-project.org) to check `https://oriv.dev/pulse/appcast.xml`, a static file, and, when a newer version exists, to download the DMG it names from GitHub Releases (`github.com/orivdev/pulse`).
 
 - **When:** at most once a day, and only after you agree. Sparkle asks on the second launch; Settings ▸ General ▸ Updates turns automatic checks on or off at any time. With them off, Pulse never connects to anything unless you choose **Check for Updates…**.
 - **What is sent:** an ordinary HTTPS request whose User-Agent names Oriv Pulse, its version and Sparkle's. Sparkle's system profile (`SUEnableSystemProfiling`) is off, so no hardware, macOS or usage details are sent. oriv.dev is hosted on GitHub Pages, and downloads come from GitHub, which, like any web host, sees the request's IP address. There's no account, identifier or cookie.

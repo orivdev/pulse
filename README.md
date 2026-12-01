@@ -6,7 +6,7 @@ Version 1.0.1. macOS 26 or later, Apple silicon and Intel. Free and open source 
 
 ## Download
 
-**[Download the latest release](https://github.com/santhoshbalaji/oriv-pulse/releases/latest)**: a DMG signed with Developer ID and notarized by Apple. Once you allow it, Pulse updates itself with [Sparkle](https://sparkle-project.org) (see **Updates** below).
+**[Download the latest release](https://github.com/orivdev/pulse/releases/latest)**: a DMG signed with Developer ID and notarized by Apple. Once you allow it, Pulse updates itself with [Sparkle](https://sparkle-project.org) (see **Updates** below).
 
 Each release lists the DMG's SHA-256 checksum. To verify a download:
 
