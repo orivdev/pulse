@@ -12,15 +12,15 @@ Pulse shares these with Oriv Browser (see that repo's `docs/releasing.md`):
 
 ## Each release
 
-1. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`. Sparkle compares `CURRENT_PROJECT_VERSION`, so it must always go up. Commit.
+1. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`. Sparkle compares `CURRENT_PROJECT_VERSION`, so it must always go up. Add a `## <version> (<date>)` section to `docs/CHANGELOG.md`: it's what the update window shows and what the GitHub release says. Commit.
 2. Check out the website repo, [`orivdev/oriv.dev`](https://github.com/orivdev/oriv.dev), at `../../oriv.dev` (next to `Macapps`), or set `ORIV_SITE_DIR` to its checkout.
 3. Run `ORIV_DEVELOPMENT_TEAM=<team> scripts/release.sh --publish`. It runs the release script from the OrivKit version pinned in `Packages/PulseKit/Package.swift` ([orivdev/kit](https://github.com/orivdev/kit), `tools/release-mac.sh`) with Pulse's settings in `Config/release.env`. It:
-   - refuses a dirty checkout, an existing tag, or an OrivKit that isn't pinned to an exact version;
+   - refuses a dirty checkout, an existing tag, a version with no changelog section, or an OrivKit that isn't pinned to an exact version;
    - runs the tests;
    - archives a universal build with the Developer ID identity and a secure timestamp, and exports it with `Config/ExportOptions.plist`;
    - checks the signature, the Hardened Runtime, that there are no entitlements at all, the feed URL, the version and build, and both architectures;
    - notarizes and staples the app, then builds, signs, notarizes and staples `OrivPulse-<version>.dmg` and checks both with Gatekeeper;
-   - signs the DMG for Sparkle and adds it to `site/pulse/appcast.xml` in the website repo;
+   - signs the DMG for Sparkle and adds it to `site/pulse/appcast.xml` in the website repo, with the changelog section as the notes the update window shows;
    - with `--publish`, tags `v<version>`, pushes the tag and creates the GitHub release on [`orivdev/pulse`](https://github.com/orivdev/pulse) with the DMG and its checksum. Without it, do that by hand.
 
    `--verify-only` stops after the checks, without notarizing or touching the feed, to test a build.

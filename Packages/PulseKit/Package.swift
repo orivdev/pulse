@@ -11,7 +11,7 @@ let package = Package(
     ],
     dependencies: [
         // Shared Oriv design tokens, pinned to an exact tagged version (orivdev/kit).
-        .package(url: "https://github.com/orivdev/kit", exact: "0.2.0"),
+        .package(url: "https://github.com/orivdev/kit", exact: "0.4.0"),
     ],
     targets: [
         // Process and system sampling, attribution, alert rules. No UI, no network.

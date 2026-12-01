@@ -42,16 +42,8 @@ public enum PulseLayout {
     public static let contentMaxWidth: CGFloat = 1200
 }
 
-public enum PulseMotion {
-    public static let quick = Animation.easeOut(duration: 0.12)
-    public static let standard = Animation.easeInOut(duration: 0.22)
-    public static let spring = Animation.spring(response: 0.38, dampingFraction: 0.88)
-
-    /// Respects Reduce Motion: a short cross-fade instead of movement.
-    public static func adaptive(_ reduceMotion: Bool, _ animation: Animation = standard) -> Animation {
-        reduceMotion ? .easeInOut(duration: 0.15) : animation
-    }
-}
+/// Oriv Browser's timings, shared through OrivKit since Pulse 1.1.
+public typealias PulseMotion = OrivMotion
 
 public typealias PulseOutline = OrivOutline
 

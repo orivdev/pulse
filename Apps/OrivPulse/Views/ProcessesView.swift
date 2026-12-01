@@ -133,7 +133,7 @@ struct ProcessesView: View {
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .animation(PulseMotion.adaptive(reduceMotion, PulseMotion.spring), value: chosen.isEmpty)
+            .animation(PulseMotion.navigation(reduceMotion: reduceMotion), value: chosen.isEmpty)
         }
     }
 }

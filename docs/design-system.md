@@ -8,7 +8,7 @@ Pulse follows Apple's Human Interface Guidelines for macOS 26 (Liquid Glass) and
 2. **Use system components first.** `NavigationSplitView`, `.toolbar`, `Table`, `.inspector`, `.searchable`, `Form`, `MenuBarExtra` and `Settings` get Liquid Glass and accessibility behaviour from the system. Custom glass is limited to `pulseGlass(in:)`.
 3. **Never stack glass on glass.**
 4. **Tint only to carry meaning.** Prominent glass is reserved for the single primary action ("Open Oriv Pulse", "Get Started"). Destructive actions use the system destructive role.
-5. **Accessibility fallbacks.** Under Reduce Transparency or Increase Contrast, `pulseGlass` switches to a solid window background with a stronger border. Reduce Motion replaces moving transitions with cross-fades (`PulseMotion.adaptive`). Increase Contrast thickens card outlines.
+5. **Accessibility fallbacks.** Under Reduce Transparency or Increase Contrast, `pulseGlass` switches to a solid window background with a stronger border. Reduce Motion replaces moving transitions with cross-fades (`PulseMotion.navigation(reduceMotion:)`). Increase Contrast thickens card outlines.
 
 ## Tokens
 
@@ -17,7 +17,7 @@ Pulse follows Apple's Human Interface Guidelines for macOS 26 (Liquid Glass) and
 | `PulseSpacing` | `xxs` 2, `xs` 4, `small` 8, `medium` 12, `large` 16, `larger` 20, `xl` 24, `xxl` 32 |
 | `PulseRadius` | `badge` 6, `control` 8, `tile` 10, `panel` 12, `card` 14 (continuous corners) |
 | `PulseType` | `windowTitle` 17 semibold · `title` 15 semibold · `headline` 13 semibold · `body` 13 · `detail` 12 · `caption` 11 · `sectionLabel` 11 semibold · `badge` 10 medium · `metricLarge` 26 semibold (monospaced digits) · `metricMedium` 17 · `metricInline` 12 |
-| `PulseMotion` | `quick` 0.12 s, `standard` 0.22 s, `spring` (response 0.38, damping 0.88), and `adaptive(_:)` for Reduce Motion |
+| `PulseMotion` | OrivKit's `OrivMotion`, shared with Oriv Browser: `quick` 0.10 s, `standard` 0.20 s, `navigate` (spring, response 0.38, damping 0.9), `reduced` 0.18 s cross-fade, and `navigation(reduceMotion:)` |
 | `PulseLayout` | sidebar 220, inspector 340, tile minimum 200, menu bar panel 340, content maximum 1200 |
 
 ## Colour
@@ -52,7 +52,7 @@ App-level patterns:
 Pulse is a performance monitor, so its own cost is part of the design.
 
 1. **Live values are never animated.** Samples arrive every few seconds; animating them renders a burst of frames on every tick. Numbers, bars, rings and sparklines change in a single frame.
-2. **Motion is for user actions only**: toasts, the selection bar, sheets and inspector changes, always through `PulseMotion.adaptive`.
+2. **Motion is for user actions only**: toasts, the selection bar, sheets and inspector changes, always through `PulseMotion.navigation(reduceMotion:)`.
 3. **No continuous animation**: no `TimelineView`, pulsing indicators or looping effects on idle screens.
 4. **Cheap primitives in repeated places.** No `GeometryReader` or Swift Charts inside table rows or small tiles; use shapes (`UsageBar`, `Sparkline`). Swift Charts is for the History and inspector charts.
 5. **Measure before and after** any change to a screen that updates live (see `docs/release.md`).

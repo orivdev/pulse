@@ -118,7 +118,7 @@ struct ToastView: View {
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
-        .animation(PulseMotion.adaptive(reduceMotion, PulseMotion.spring), value: model.toast)
+        .animation(PulseMotion.navigation(reduceMotion: reduceMotion), value: model.toast)
     }
 }
 
