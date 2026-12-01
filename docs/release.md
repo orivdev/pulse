@@ -6,27 +6,25 @@ Pulse is distributed outside the Mac App Store. The App Sandbox blocks reading a
 
 Pulse shares these with Oriv Browser (see that repo's `docs/releasing.md`):
 
-1. **Developer ID Application certificate** for team `H8MS56JU2Z` in the login keychain. Check with `security find-identity -v -p codesigning`.
+1. **Developer ID Application certificate** for the team in `ORIV_DEVELOPMENT_TEAM`, in the login keychain. Check with `security find-identity -v -p codesigning`.
 2. **Notarization profile** `oriv-notary` (an App Store Connect API key) in the keychain. Check with `xcrun notarytool history --keychain-profile oriv-notary`.
 3. **Sparkle signing key**, keychain account `ed25519`. Its public half is `PULSE_SPARKLE_PUBLIC_KEY` in `project.yml`. **If this key is lost, installed copies can never update again,** so keep the exported backup (`generate_keys -x <file>`) in a password manager.
 
 ## Each release
 
 1. Bump `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `project.yml`. Sparkle compares `CURRENT_PROJECT_VERSION`, so it must always go up. Commit.
-2. Run `scripts/release.sh`. It:
+2. Check out the website repo, [`orivdev/oriv.dev`](https://github.com/orivdev/oriv.dev), at `../../oriv.dev` (next to `Macapps`), or set `ORIV_SITE_DIR` to its checkout.
+3. Run `ORIV_DEVELOPMENT_TEAM=<team> scripts/release.sh --publish`. It runs the release script from the OrivKit version pinned in `Packages/PulseKit/Package.swift` ([orivdev/kit](https://github.com/orivdev/kit), `tools/release-mac.sh`) with Pulse's settings in `Config/release.env`. It:
+   - refuses a dirty checkout, an existing tag, or an OrivKit that isn't pinned to an exact version;
    - runs the tests;
-   - archives (universal) with the Developer ID identity and a secure timestamp;
-   - exports with `Config/ExportOptions.plist`;
-   - checks the signature, the Hardened Runtime, the absence of entitlements, the feed URL and the build number;
+   - archives a universal build with the Developer ID identity and a secure timestamp, and exports it with `Config/ExportOptions.plist`;
+   - checks the signature, the Hardened Runtime, that there are no entitlements at all, the feed URL, the version and build, and both architectures;
    - notarizes and staples the app, then builds, signs, notarizes and staples `OrivPulse-<version>.dmg` and checks both with Gatekeeper;
-   - signs the DMG for Sparkle and adds it to `release/appcast.xml`, pointing at the GitHub release.
-3. Tag the commit the release was built from, push it, and publish the DMG as a GitHub release on [`orivdev/pulse`](https://github.com/orivdev/pulse):
-   ```sh
-   git tag v<version> && git push origin main v<version>
-   gh release create v<version> build/release/<version>/OrivPulse-<version>.dmg{,.sha256} \
-     --repo orivdev/pulse --verify-tag --title "Oriv Pulse <version>" --notes "…"
-   ```
-4. Only once the DMG link works, copy `release/appcast.xml` to `site/pulse/appcast.xml` in the website repo, [`orivdev/oriv.dev`](https://github.com/orivdev/oriv.dev), open a pull request and merge it to `main`. Its Pages workflow publishes it as `https://oriv.dev/pulse/appcast.xml`, and installed copies see the update at their next daily check. Commit and push `release/appcast.xml` here too.
+   - signs the DMG for Sparkle and adds it to `site/pulse/appcast.xml` in the website repo;
+   - with `--publish`, tags `v<version>`, pushes the tag and creates the GitHub release on [`orivdev/pulse`](https://github.com/orivdev/pulse) with the DMG and its checksum. Without it, do that by hand.
+
+   `--verify-only` stops after the checks, without notarizing or touching the feed, to test a build.
+4. Only once the DMG link works, commit the feed change in the website repo, open a pull request and merge it to `main`. Its Pages workflow publishes it as `https://oriv.dev/pulse/appcast.xml`, and installed copies see the update at their next daily check.
 
 ## Before every release
 
