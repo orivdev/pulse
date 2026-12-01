@@ -96,10 +96,13 @@ public actor PulseStore {
         var hour: Int64
     }
 
-    public static func defaultURL() throws -> URL {
+    /// `~/Library/Application Support/<folder>/history.sqlite`. Release builds use "Oriv Pulse";
+    /// Debug builds pass their own folder so they never read, lock or prune real history.
+    public static func defaultURL(folder name: String = "Oriv Pulse") throws -> URL {
+        precondition(!name.isEmpty && !name.contains("/"), "A folder name, not a path")
         let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                   appropriateFor: nil, create: true)
-        let folder = support.appending(path: "Oriv Pulse", directoryHint: .isDirectory)
+        let folder = support.appending(path: name, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appending(path: "history.sqlite")
     }

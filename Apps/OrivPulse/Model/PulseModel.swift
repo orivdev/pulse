@@ -168,7 +168,10 @@ final class PulseModel {
             }
         }
         do {
-            store = try PulseStore(url: PulseStore.defaultURL())
+            // Debug builds (dev.oriv.pulse.debug), including --snapshot runs, keep their own
+            // history so they can't lock or prune the installed app's.
+            let isDebugBuild = Bundle.main.bundleIdentifier?.hasSuffix(".debug") == true
+            store = try PulseStore(url: PulseStore.defaultURL(folder: isDebugBuild ? "Oriv Pulse Debug" : "Oriv Pulse"))
         } catch {
             store = nil
             storeError = "History is unavailable: \(error.localizedDescription)"

@@ -54,7 +54,7 @@ xcodebuild -project OrivPulse.xcodeproj -scheme OrivPulse -configuration Release
 open "build/mac/Build/Products/Release/Oriv Pulse.app"
 ```
 
-Debug builds use the bundle ID `dev.oriv.pulse.debug`, so their settings stay separate from Release. Local builds are signed ad hoc, so no Apple developer account is needed; they don't show Oriv Browser's site names, because macOS only lets apps from the same developer read Oriv's file without asking. `scripts/release.sh` makes the notarized Developer ID release (see `docs/release.md`).
+Debug builds use the bundle ID `dev.oriv.pulse.debug` and keep history in `~/Library/Application Support/Oriv Pulse Debug`, so their settings and history stay separate from Release. Local builds are signed ad hoc, so no Apple developer account is needed; they don't show Oriv Browser's site names, because macOS only lets apps from the same developer read Oriv's file without asking. `scripts/release.sh` makes the notarized Developer ID release (see `docs/release.md`).
 
 Tests (53, using Swift Testing):
 
