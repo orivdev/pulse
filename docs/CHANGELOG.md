@@ -2,6 +2,11 @@
 
 Each version's section is what the update window shows and what its GitHub release says.
 
+## 1.1.1 (2026-12-02)
+
+- **Helper processes say what they do.** Processes that macOS and WebKit start for an app, such as `com.apple.WebKit.GPU`, now have a plain description: Web page, Web networking, Web graphics and media, macOS audio helper, or macOS helper.
+- **Oriv's other web processes are explained.** A web process Oriv doesn't list is labelled "No website: start page, private tab or spare". Private tabs are still never shared.
+
 ## 1.1.0 (2026-12-01)
 
 - **Release notes in the update window.** When an update is available, Pulse shows what's new in it instead of loading its GitHub page.

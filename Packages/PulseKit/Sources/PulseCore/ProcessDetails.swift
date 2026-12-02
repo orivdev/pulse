@@ -82,6 +82,28 @@ public enum ProcessDetails {
         return words.isEmpty ? nil : ([program] + words).joined(separator: " ")
     }
 
+    /// What a macOS or WebKit helper does for the app it works for, by executable name. Apps start
+    /// these through macOS, so their names ("com.apple.WebKit.GPU") don't say what they are.
+    /// - Parameter forApp: whether the helper is attributed to an app rather than to macOS itself.
+    public static func systemHelper(name: String, path: String?, forApp: Bool) -> String? {
+        if let known = systemHelperNames[name] { return known }
+        // Any other XPC service macOS started on an app's behalf.
+        guard forApp, let path, path.hasPrefix("/System/") || path.hasPrefix("/usr/"), path.contains(".xpc/") else { return nil }
+        return "macOS helper"
+    }
+
+    static let systemHelperNames: [String: String] = [
+        "com.apple.WebKit.WebContent": "Web page",
+        "com.apple.WebKit.WebContent.CaptivePortal": "Web page",
+        "com.apple.WebKit.Networking": "Web networking",
+        "com.apple.WebKit.GPU": "Web graphics and media",
+        "com.apple.WebKit.Model": "Web 3D models",
+        "com.apple.WebKit.WebAuthn": "Web passkeys",
+        "com.apple.audio.SandboxHelper": "macOS audio helper",
+        "com.apple.SafariPlatformSupport.Helper": "macOS web support helper",
+        "ThemeWidgetControlViewService": "macOS controls drawn for the app",
+    ]
+
     static let interpreters: Set<String> = ["node", "bun", "deno", "ruby", "perl", "php", "java", "uv", "npx", "tsx"]
 
     /// Chromium and Electron helpers name their job in `--type=` (and utilities in `--utility-sub-type=`).

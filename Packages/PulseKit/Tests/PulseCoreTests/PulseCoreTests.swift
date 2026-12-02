@@ -273,6 +273,24 @@ import Testing
     }
 }
 
+@Suite struct SystemHelperTests {
+    @Test func namesWebKitAndMacOSHelpers() {
+        let xpc = "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/"
+        #expect(ProcessDetails.systemHelper(name: "com.apple.WebKit.GPU", path: xpc + "com.apple.WebKit.GPU.xpc/Contents/MacOS/com.apple.WebKit.GPU", forApp: true) == "Web graphics and media")
+        #expect(ProcessDetails.systemHelper(name: "com.apple.WebKit.Networking", path: nil, forApp: true) == "Web networking")
+        #expect(ProcessDetails.systemHelper(name: "com.apple.WebKit.WebContent", path: nil, forApp: true) == "Web page")
+        #expect(ProcessDetails.systemHelper(name: "com.apple.audio.SandboxHelper", path: nil, forApp: true) == "macOS audio helper")
+    }
+
+    @Test func callsOtherXPCServicesForAnAppMacOSHelpers() {
+        let path = "/System/Library/PrivateFrameworks/CascadeSets.framework/Versions/A/XPCServices/SetStoreUpdateService.xpc/Contents/MacOS/SetStoreUpdateService"
+        #expect(ProcessDetails.systemHelper(name: "SetStoreUpdateService", path: path, forApp: true) == "macOS helper")
+        // Running for macOS itself, or not an XPC service: the name is all there is.
+        #expect(ProcessDetails.systemHelper(name: "SetStoreUpdateService", path: path, forApp: false) == nil)
+        #expect(ProcessDetails.systemHelper(name: "mds", path: "/System/Library/Frameworks/CoreServices.framework/Versions/A/Support/mds", forApp: true) == nil)
+    }
+}
+
 @Suite struct PowerMeterTests {
     @Test func averagesBetweenMeterRefreshes() {
         // 56 readings totalling 1,086,147 mW-readings: 19.4 W, even though the latest instant reading is 13.2 W.
@@ -354,6 +372,15 @@ import Testing
         #expect(BrowserSites.label(["github.com"]) == "github.com")
         #expect(BrowserSites.label(["a.com", "b.com"]) == "a.com, b.com")
         #expect(BrowserSites.label(["a.com", "b.com", "c.com", "d.com"]) == "a.com, b.com +2")
+    }
+
+    @Test func explainsProcessesTheBrowserLeavesOut() {
+        let shared: [Int32: [String]] = [42: ["github.com"]]
+        #expect(BrowserSites.detail(pid: 42, shared: shared) == "github.com")
+        #expect(BrowserSites.detail(pid: 7, shared: shared) == "No website: start page, private tab or spare")
+        #expect(BrowserSites.detail(pid: 7, shared: [:]) == "No website: start page, private tab or spare")
+        // Browsers that share nothing (Safari) keep the generic "Web page".
+        #expect(BrowserSites.detail(pid: 7, shared: nil) == nil)
     }
 
     @Test func readsFromTheAppsContainerAndNoticesChanges() throws {
