@@ -67,6 +67,17 @@ struct BrowserSites {
         }
     }
 
+    /// A content process the browser didn't list. Browsers never share private tabs or their own
+    /// pages, and WebKit keeps a spare process ready for the next tab.
+    static let notListed = "No website: start page, private tab or spare"
+
+    /// The detail for one of a browser's content processes, or nil when the browser shares nothing.
+    /// A browser that shares lists every regular tab, so a process it leaves out shows something else.
+    static func detail(pid: Int32, shared: [Int32: [String]]?) -> String? {
+        guard let shared else { return nil }
+        return shared[pid].map(label) ?? notListed
+    }
+
     /// "github.com, youtube.com" or, for many tabs, "github.com, youtube.com +3".
     static func label(_ sites: [String]) -> String {
         let shown = sites.prefix(2).joined(separator: ", ")

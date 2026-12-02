@@ -237,7 +237,7 @@ public actor Sampler {
             var detail = identity.detail
             if forDisplay, name == BrowserSites.webContentName, let bundleID {
                 if sharedSites[bundleID] == nil { sharedSites[bundleID] = .some(browserSites.sites(forBundleID: bundleID)) }
-                if let sites = sharedSites[bundleID]??[process.pid] { detail = BrowserSites.label(sites) }
+                if let label = BrowserSites.detail(pid: process.pid, shared: sharedSites[bundleID] ?? nil) { detail = label }
             }
 
             processes.append(ProcessSample(
@@ -317,9 +317,11 @@ public actor Sampler {
         // Command lines are only readable for the user's own processes; read once per process.
         var detail: String?
         var workingDirectory: String?
-        // macOS's own agents and daemons are skipped: their arguments ("agent", "daemon") say nothing useful.
-        if process.uid == currentUID, process.pid != ownPID, !AppAttribution.isSystemPath(path),
-           let arguments = ProcessDetails.arguments(of: process.pid) {
+        // macOS's own processes are described by name instead: their arguments ("agent", "daemon") say
+        // nothing useful.
+        if AppAttribution.isSystemPath(path) {
+            detail = ProcessDetails.systemHelper(name: name, path: path, forApp: bundlePath != nil)
+        } else if process.uid == currentUID, process.pid != ownPID, let arguments = ProcessDetails.arguments(of: process.pid) {
             let isInAppBundle = path.map { AppAttribution.outermostAppBundle(in: $0) != nil } ?? false
             detail = ProcessDetails.describe(arguments: arguments, isInAppBundle: isInAppBundle)
             if !isInAppBundle { workingDirectory = ProcessDetails.workingDirectory(of: process.pid) }
