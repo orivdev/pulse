@@ -117,7 +117,7 @@ enum DebugSnapshots {
     }
 
     private static func render(_ view: some View, width: CGFloat, appearance: NSAppearance.Name, to url: URL) {
-        let host = NSHostingView(rootView: view.frame(width: width))
+        let host = NSHostingView(rootView: view.frame(width: width).captureContrast())
         host.appearance = NSAppearance(named: appearance)
         let size = host.fittingSize
         let window = NSWindow(contentRect: NSRect(x: -6000, y: 200, width: size.width, height: size.height),
@@ -148,6 +148,18 @@ enum DebugSnapshots {
             return
         }
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+    }
+}
+
+extension View {
+    /// SwiftUI reads Increase Contrast from the Mac's setting, not the window's appearance, so `--contrast`
+    /// sets it for thicker outlines and solid surfaces too.
+    @ViewBuilder func captureContrast() -> some View {
+        if CommandLine.arguments.contains("--contrast") {
+            environment(\._colorSchemeContrast, .increased)
+        } else {
+            self
+        }
     }
 }
 #endif

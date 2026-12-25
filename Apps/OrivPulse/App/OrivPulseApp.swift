@@ -35,6 +35,9 @@ struct OrivPulseApp: App {
             RootView()
                 .environment(model)
                 .environment(model.settings)
+                #if DEBUG
+                .captureContrast()
+                #endif
         }
         .defaultSize(width: 1180, height: 780)
         .windowToolbarStyle(.unified)
