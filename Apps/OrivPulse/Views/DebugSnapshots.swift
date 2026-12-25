@@ -30,8 +30,16 @@ enum DebugSnapshots {
             // `--appearance light` or `dark` captures just one.
             let arguments = ProcessInfo.processInfo.arguments
             let only = arguments.firstIndex(of: "--appearance").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] where only == nil || (only == "dark") == (appearance == .darkAqua) {
-                let suffix = appearance == .aqua ? "light" : "dark"
+            // `--contrast` captures with Increase Contrast's appearances, without changing the Mac's setting.
+            let isHighContrast = arguments.contains("--contrast")
+            for isDark in [false, true] where only == nil || (only == "dark") == isDark {
+                let suffix = isDark ? "dark" : "light"
+                let appearance: NSAppearance.Name = switch (isDark, isHighContrast) {
+                case (false, false): .aqua
+                case (true, false): .darkAqua
+                case (false, true): .accessibilityHighContrastAqua
+                case (true, true): .accessibilityHighContrastDarkAqua
+                }
                 // Set app-wide, as system dark mode does. Setting only the window's appearance left
                 // SwiftUI content light in earlier captures.
                 NSApp.appearance = NSAppearance(named: appearance)
