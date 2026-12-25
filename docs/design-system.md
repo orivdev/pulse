@@ -146,6 +146,8 @@ All numeric readouts apply `.monospacedDigit()` so live ticks never cause horizo
 - **`PulseCard`**: Solid `.background.secondary`, `PulseRadius.card` (`14 pt`) continuous corners, `.separator` stroke (`hairline`, `enhanced` under Increase Contrast).
 - **`pulseGlass(in:interactive:)`**: Liquid Glass floating overlay (`.regular.interactive()` or `.regular`), falling back to solid `windowBackgroundColor` + `enhanced` stroke under Reduce Transparency or Increase Contrast.
 - **`NoticeBanner`** *(new in `PulseDesign`; screen adoption Proposed)*: Inline tinted callout (`calm`, `elevated`, `critical`) with leading symbol, title + detail, and trailing action buttons. Used for Needs-attention items, Monitoring-paused (`calm` + `Resume`), and macOS-paused-Pulse (`elevated` + `View in History` + `Dismiss`).
+  - **Proposed:** The Overview headline follows the banners: it counts them, takes the most serious one's colour, and never reads `Everything looks normal` while one is shown. The Insights badge shows the same count.
+  - **Proposed:** Each banner names the cause and the most useful next step with its number (`Quitting Xcode would free the most: 4.86 GB`).
 
 ### Data Display
 - **`MetricTile`**: Header (metric symbol + `sectionLabel` + optional non-normal `StatusBadge`), `MetricValue` (`26 pt`), 1-line `detail`, and uniform `28 pt` footer (`Sparkline`, `MemoryCompositionBar`, or `UsageBar`).
@@ -248,7 +250,7 @@ All three inspectors (`AppDetailView`, `ProcessDetailView`, `MomentInspector`) u
 - **Mac Status (`MacStatusWidget`, Small `164 × 164` & Medium `344 × 164`):**
   - Self-contained whole-Mac reading (`MacReading`), no network, honestly shows measurement time (`2:42 PM`).
   - **Proposed:** Header displays brand glyph + `Mac` + compact status (`All good` in quiet secondary, or `StatusBadge` when CPU ≥ 70%, memory pressure ≥ warning, or disk free < 12%) + timestamp, eliminating the empty upper half.
-  - **Proposed:** Small widget labels storage `Free  142 GB` (never truncating); Medium widget shows a balanced 2×2 meter grid (`CPU`, `Memory`, `Storage`, `Battery` — swapping `Battery` for a matching `Pressure` meter on desktop Macs).
+  - **Proposed:** Small widget labels storage `Free  142 GB` (never truncating); Medium widget shows a balanced 2×2 meter grid (`CPU`, `Memory`, `Storage`, `Battery` — swapping `Battery` for a matching `Pressure` meter on desktop Macs). with 17 pt values. The status names the most serious problem.
 - **Control Center (`OpenPulseControl`):** Standard macOS Control Center button opening Oriv Pulse via `OpenPulseIntent`.
 
 ---
