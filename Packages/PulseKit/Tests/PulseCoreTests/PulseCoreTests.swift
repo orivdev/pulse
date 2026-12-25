@@ -309,7 +309,15 @@ import Testing
 }
 
 @Suite struct EnergyCounterTests {
-    @Test func countsEnergyForBusyWork() throws {
+    /// Virtual Macs, such as GitHub's runners, have no energy counter: it stays at zero there.
+    static var isVirtualMac: Bool {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.hv_vmm_present", &value, &size, nil, 0) == 0 && value == 1
+    }
+
+    @Test(.disabled(if: isVirtualMac, "Virtual Macs report no energy use"))
+    func countsEnergyForBusyWork() throws {
         // Earlier builds read ri_billed_energy, which stays at zero for ordinary work.
         let before = try #require(ProcessEnumerator.usage(of: getpid()))
         let end = Date().addingTimeInterval(0.3)
