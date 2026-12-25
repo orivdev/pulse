@@ -4,22 +4,11 @@ import PulseStore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The last 24 hours: system charts, "what caused this spike?", top apps and past alerts.
+/// The last hour to 30 days: system charts, "what caused this spike?", top apps and past alerts.
 struct HistoryView: View {
-    enum Range: Int, CaseIterable, Identifiable {
-        case hour = 1, sixHours = 6, day = 24
-        var id: Int { rawValue }
-        var title: String { rawValue == 24 ? "24 Hours" : rawValue == 1 ? "1 Hour" : "\(rawValue) Hours" }
-        var seconds: TimeInterval { TimeInterval(rawValue) * 3600 }
-        var interval: DateInterval {
-            let now = Date()
-            return DateInterval(start: now.addingTimeInterval(-seconds), end: now)
-        }
-    }
-
     @Environment(PulseModel.self) private var model
-    @State private var range: Range = .day
-    @State private var hasChosenRange = false
+    @State private var range: HistoryRange = .launch ?? .day
+    @State private var hasChosenRange = HistoryRange.launch != nil
     @State private var system: [SystemPoint] = []
     @State private var topApps: [AppUsageSummary] = []
     @State private var events: [StoredEvent] = []
@@ -34,16 +23,13 @@ struct HistoryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PulseSpacing.xl) {
                 if loaded && system.isEmpty {
-                    PulseEmptyState("No History Yet", symbol: "clock",
-                                    message: model.settings.recordHistory
-                                        ? "Pulse records a summary every minute while it runs. Check back in a few minutes."
-                                        : "Recording history is turned off in Settings ▸ Privacy.")
+                    PulseEmptyState("No History Yet", symbol: "clock", message: emptyMessage)
                         .frame(height: 320)
                 } else {
                     SummaryStrip(system: system, range: range)
                     PulseCard {
                         VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                            SectionHeader("CPU", subtitle: "Average each minute. Click a moment to see which apps were responsible.")
+                            SectionHeader("CPU", subtitle: "\(range.averageCaption). Click a moment to see which apps were responsible.")
                             TimelineChart(points: system.map { TimelinePoint(date: $0.date, value: $0.cpuAverage, peak: $0.cpuMax) },
                                           kind: .cpu, domain: interval.start...interval.end, yMaximum: 100,
                                           selection: $selection) { PulseFormat.percent($0) }
@@ -65,8 +51,8 @@ struct HistoryView: View {
                         PulseCard {
                             VStack(alignment: .leading, spacing: PulseSpacing.medium) {
                                 SectionHeader(measured ? "Mac power" : "App power",
-                                              subtitle: measured ? "Average each minute, measured by the battery's power meter"
-                                                                 : "Average each minute, estimated by macOS for all apps")
+                                              subtitle: measured ? "\(range.averageCaption), measured by the battery's power meter"
+                                                                 : "\(range.averageCaption), estimated by macOS for all apps")
                                 TimelineChart(points: system.compactMap { point in
                                     measured ? point.power.map { TimelinePoint(date: point.date, value: $0, peak: point.powerMax) }
                                              : TimelinePoint(date: point.date, value: point.appPower)
@@ -78,7 +64,7 @@ struct HistoryView: View {
                     }
                     PulseCard {
                         VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                            SectionHeader("Top apps", subtitle: "In the last \(range.title.lowercased()). Click an app to open it in Activity.")
+                            SectionHeader("Top apps", subtitle: "In \(range.phrase). Click an app to open it in Activity.")
                             UsageTable(rows: topApps)
                         }
                     }
@@ -94,7 +80,7 @@ struct HistoryView: View {
                                             Text(event.message).font(PulseType.detail).foregroundStyle(.secondary)
                                         }
                                         Spacer()
-                                        Text(event.date, format: .dateTime.hour().minute())
+                                        Text(range.moment(event.date))
                                             .font(PulseType.detail).foregroundStyle(.secondary).monospacedDigit()
                                     }
                                 }
@@ -111,10 +97,7 @@ struct HistoryView: View {
         .navigationSubtitle("Stored only on this Mac")
         .toolbar {
             ToolbarItem {
-                Picker("Range", selection: Binding(get: { range }, set: { range = $0; hasChosenRange = true })) {
-                    ForEach(Range.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                HistoryRangePicker(range: Binding(get: { range }, set: { range = $0; hasChosenRange = true; selection = nil }))
             }
             ToolbarSpacer(.fixed)
             ToolbarItem {
@@ -135,7 +118,7 @@ struct HistoryView: View {
                     }
                 }
                 .disabled(system.isEmpty)
-                .help("Export this range as CSV (per-app minutes) or JSON (per-app and whole-Mac minutes)")
+                .help("Export this range as CSV (per app) or JSON (per app and whole Mac), \(range.isHourly ? "one row per hour" : "one row per minute")")
             }
             ToolbarItem {
                 Button("Moment", systemImage: "sidebar.trailing") { showMoment.toggle() }
@@ -143,7 +126,7 @@ struct HistoryView: View {
             }
         }
         .inspector(isPresented: $showMoment) {
-            MomentInspector(date: selection, system: system, apps: momentApps)
+            MomentInspector(point: selectedPoint, range: range, apps: momentApps)
                 .inspectorColumnWidth(min: 260, ideal: 300, max: 400)
                 .environment(model)
         }
@@ -151,13 +134,26 @@ struct HistoryView: View {
                       document: exportDocument, contentType: exportDocument?.type ?? .commaSeparatedText,
                       defaultFilename: "Oriv Pulse History \(Date().formatted(.iso8601.year().month().day()))") { _ in }
         .task(id: "\(range.rawValue)-\(model.historyRevision)") { await load() }
-        .task(id: selection) { await loadMoment() }
+        .task(id: selectedPoint?.date) { await loadMoment() }
+    }
+
+    /// The recorded minute or hour nearest to the click, so the charts, the inspector and the app list agree.
+    private var selectedPoint: SystemPoint? {
+        guard let selection else { return nil }
+        return system.min { abs($0.date.timeIntervalSince(selection)) < abs($1.date.timeIntervalSince(selection)) }
+    }
+
+    private var emptyMessage: String {
+        if !model.settings.recordHistory { return "Recording history is turned off in Settings ▸ Privacy." }
+        return range.isHourly
+            ? "Hourly summaries appear once Pulse has run past the end of an hour."
+            : "Pulse records a summary every minute while it runs. Check back in a few minutes."
     }
 
     private var hasPower: Bool { system.contains { $0.power != nil || $0.appPower > 0 } }
 
     private var memorySubtitle: String {
-        guard let total = system.last?.memoryTotal, total > 0 else { return "Average each minute" }
+        guard let total = system.last?.memoryTotal, total > 0 else { return range.averageCaption }
         let peak = system.map(\.memoryUsed).max() ?? 0
         return "Peak \(PulseFormat.bytes(peak)) of \(PulseFormat.bytes(total))"
     }
@@ -166,7 +162,7 @@ struct HistoryView: View {
         guard let store = model.store else { loaded = true; return }
         // With little history, start on 1 hour so the charts show a readable curve, not a sliver.
         if !hasChosenRange, !loaded {
-            let day = (try? await store.systemSeries(Range.day.interval)) ?? []
+            let day = (try? await store.systemSeries(HistoryRange.day.interval)) ?? []
             if day.count < 90 { range = .hour }
         }
         let interval = range.interval
@@ -177,24 +173,25 @@ struct HistoryView: View {
     }
 
     private func loadMoment() async {
-        guard let selection, let store = model.store else { momentApps = []; return }
-        momentApps = (try? await store.appsAt(selection)) ?? []
+        guard let date = selectedPoint?.date, let store = model.store else { momentApps = []; return }
+        momentApps = (try? await store.appsAt(date, hourly: range.isHourly)) ?? []
     }
 }
 
 /// Averages and peaks for the range, and how much of it was actually recorded.
 private struct SummaryStrip: View {
     let system: [SystemPoint]
-    let range: HistoryView.Range
+    let range: HistoryRange
 
     var body: some View {
-        let average = system.isEmpty ? 0 : system.reduce(0) { $0 + $1.cpuAverage } / Double(system.count)
+        let minutes = system.reduce(0) { $0 + $1.minutes }
+        let average = minutes == 0 ? 0 : system.reduce(0) { $0 + $1.cpuAverage * Double($1.minutes) } / Double(minutes)
         let peak = system.max { $0.cpuMax < $1.cpuMax }
         let memoryPeak = system.map(\.memoryUsed).max() ?? 0
-        let recorded = TimeInterval(system.count * 60)
+        let recorded = TimeInterval(minutes * 60)
         HStack(spacing: PulseSpacing.xl) {
             item("Average CPU", PulseFormat.percent(average))
-            item("Peak CPU", peak.map { "\(PulseFormat.percent($0.cpuMax)) at \($0.date.formatted(date: .omitted, time: .shortened))" } ?? "—")
+            item("Peak CPU", peak.map { "\(PulseFormat.percent($0.cpuMax)) \(range.isHourly ? "on" : "at") \(range.moment($0.date))" } ?? "—")
             item("Peak memory", PulseFormat.bytes(memoryPeak))
             if system.contains(where: { $0.power != nil }) {
                 item("Energy used", PulseFormat.energy(system.reduce(0) { $0 + ($1.power ?? 0) * Double($1.powerMinutes) / 60 }))
@@ -215,41 +212,42 @@ private struct SummaryStrip: View {
     }
 }
 
-/// "What caused this?": the selected minute and the apps using the most CPU in it.
+/// "What caused this?": the selected minute (or hour) and the apps using the most CPU in it.
 /// Lives in an inspector, so selecting a moment never moves the charts.
 private struct MomentInspector: View {
     @Environment(PulseModel.self) private var model
-    let date: Date?
-    let system: [SystemPoint]
+    let point: SystemPoint?
+    let range: HistoryRange
     let apps: [AppUsageSummary]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                if let date {
-                    let minute = system.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
-                    Text(date.formatted(date: .omitted, time: .shortened)).font(PulseType.title)
-                    if let minute {
-                        Text("CPU \(PulseFormat.percent(minute.cpuAverage)) · peak \(PulseFormat.percent(minute.cpuMax))")
-                            .font(PulseType.detail).monospacedDigit()
-                        Text("Memory \(PulseFormat.bytes(minute.memoryUsed))")
+                if let point {
+                    Text(range.moment(point.date)).font(PulseType.title)
+                    if range.isHourly {
+                        Text("The hour from \(point.date.formatted(date: .omitted, time: .shortened)), \(point.minutes) minutes recorded")
+                            .font(PulseType.caption).foregroundStyle(.secondary)
+                    }
+                    Text("CPU \(PulseFormat.percent(point.cpuAverage)) · peak \(PulseFormat.percent(point.cpuMax))")
+                        .font(PulseType.detail).monospacedDigit()
+                    Text("Memory \(PulseFormat.bytes(point.memoryUsed))")
+                        .font(PulseType.detail).foregroundStyle(.secondary).monospacedDigit()
+                    if let power = point.power {
+                        Text("Power \(PulseFormat.power(power))")
                             .font(PulseType.detail).foregroundStyle(.secondary).monospacedDigit()
-                        if let power = minute.power {
-                            Text("Power \(PulseFormat.power(power))")
-                                .font(PulseType.detail).foregroundStyle(.secondary).monospacedDigit()
-                        }
                     }
                     Divider()
                     Text("Apps using the most CPU").font(PulseType.sectionLabel).foregroundStyle(.secondary)
                     if apps.isEmpty {
-                        Text("No app activity was recorded in this minute.").font(PulseType.detail).foregroundStyle(.secondary)
+                        Text("No app activity was recorded in this \(range.isHourly ? "hour" : "minute").").font(PulseType.detail).foregroundStyle(.secondary)
                     } else {
                         ForEach(apps) { app in
                             HStack(alignment: .top, spacing: PulseSpacing.small) {
                                 HistoryAppIcon(bundlePath: app.bundlePath, kind: app.kind)
                                 VStack(alignment: .leading, spacing: 0) {
                                     Text(app.name).lineLimit(1)
-                                    Text("avg \(PulseFormat.percent(app.cpuSeconds / 60 * 100)) · peak \(PulseFormat.percent(app.cpuMax)) · \(PulseFormat.bytes(app.memoryAverage))")
+                                    Text("avg \(PulseFormat.percent(app.cpuAverageWhileActive)) · peak \(PulseFormat.percent(app.cpuMax)) · \(PulseFormat.bytes(app.memoryAverage))")
                                         .font(PulseType.caption).foregroundStyle(.secondary).monospacedDigit()
                                 }
                             }
@@ -260,7 +258,7 @@ private struct MomentInspector: View {
                     }
                 } else {
                     PulseEmptyState("Pick a Moment", symbol: "cursorarrow.click",
-                                    message: "Click any point on a chart to see which apps were busy in that minute.")
+                                    message: "Click any point on a chart to see which apps were busy in that \(range.isHourly ? "hour" : "minute").")
                         .frame(height: 220)
                 }
             }

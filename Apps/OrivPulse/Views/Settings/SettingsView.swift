@@ -69,14 +69,21 @@ private struct GeneralSettings: View {
 
 /// Software updates. Builds without an update feed (Debug) show only the version.
 private struct UpdateSettings: View {
+    @Environment(PulseSettings.self) private var settings
     @State private var updater = Updater.shared
+    @State private var showAcknowledgements = false
 
     var body: some View {
         Section {
             if updater.isAvailable {
+                if settings.offlineMode {
+                    Label("Offline mode is on (Privacy), so Pulse won't check for updates.", systemImage: "wifi.slash")
+                        .font(PulseType.caption).foregroundStyle(.secondary)
+                }
                 Toggle("Check for updates automatically", isOn: $updater.automaticallyChecks)
+                    .disabled(settings.offlineMode)
                 Toggle("Download and install updates automatically", isOn: $updater.automaticallyDownloads)
-                    .disabled(!updater.automaticallyChecks)
+                    .disabled(!updater.automaticallyChecks || settings.offlineMode)
             }
             LabeledContent("Version", value: Self.version)
             if updater.isAvailable {
@@ -88,8 +95,10 @@ private struct UpdateSettings: View {
                     }
                 }
                 Button("Check for Updates…") { updater.checkForUpdates() }
-                    .disabled(!updater.canCheckForUpdates)
+                    .disabled(!updater.canCheckForUpdates || settings.offlineMode)
             }
+            Button("Acknowledgements…") { showAcknowledgements = true }
+                .sheet(isPresented: $showAcknowledgements) { AcknowledgementsView() }
         } header: {
             Text("Updates")
         } footer: {
@@ -216,6 +225,10 @@ struct PrivacySettings: View {
         @Bindable var settings = settings
         Form {
             Section {
+                Toggle(isOn: $settings.offlineMode) {
+                    Text("Offline mode")
+                    Text("Pulse makes no connections at all, not even to check for updates.")
+                }
                 LabeledContent("Network connections right now") {
                     HStack(spacing: PulseSpacing.xs) {
                         Image(systemName: model.ownSockets.internet == 0 ? StatusLevel.normal.symbol : StatusLevel.elevated.symbol)
@@ -289,6 +302,7 @@ private struct MenuBarPreview: View {
         case .iconOnly: Text("\(Image("MenuBarIcon"))")
         case .cpu: Text("\(Image("MenuBarIcon")) \(cpu)")
         case .memory: Text("\(Image("MenuBarIcon")) \(memory)")
+        case .stacked: Text("\(Image("MenuBarIcon")) \(Image(nsImage: StackedReading.image(cpu: cpu, memory: memory)))")
         case .cpuAndMemory: Text("\(Image("MenuBarIcon")) \(cpu)  \(memory)")
         case .cpuGraph: Text("\(Image("MenuBarIcon")) \(Image(nsImage: MenuBarGraph.image(MenuBarGraph.sample)))")
         }

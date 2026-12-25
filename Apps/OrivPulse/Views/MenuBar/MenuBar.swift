@@ -13,17 +13,20 @@ struct MenuBarLabel: View {
         let cpu = PulseFormat.wholePercent(reading.cpu)
         let memory = "\(Int(reading.memoryFraction * 100))%"
         Group {
-            switch model.settings.menuBarDisplay {
+            if model.isMonitoringPaused {
+                Text("\(Image("MenuBarIcon")) \(Image(systemName: "pause.fill"))")
+            } else { switch model.settings.menuBarDisplay {
+            case .stacked: Text("\(Image("MenuBarIcon")) \(Image(nsImage: StackedReading.image(cpu: cpu, memory: memory)))")
             case .iconOnly: Text("\(Image("MenuBarIcon"))")
             case .cpu: Text("\(Image("MenuBarIcon")) \(cpu)")
             case .memory: Text("\(Image("MenuBarIcon")) \(memory)")
             case .cpuAndMemory: Text("\(Image("MenuBarIcon")) \(cpu)  \(memory)")
             case .cpuGraph: Text("\(Image("MenuBarIcon")) \(Image(nsImage: MenuBarGraph.image(model.menuBarGraph)))")
-            }
+            } }
         }
         .monospacedDigit()
         .onAppear { model.openWindowAction = { id in openWindow(id: id) } }
-        .accessibilityLabel("Oriv Pulse: CPU \(cpu), memory \(memory)")
+        .accessibilityLabel(model.isMonitoringPaused ? "Oriv Pulse: monitoring paused" : "Oriv Pulse: CPU \(cpu), memory \(memory)")
     }
 }
 
@@ -38,6 +41,7 @@ struct MenuBarPanel: View {
         let system = model.snapshot.system
         VStack(alignment: .leading, spacing: PulseSpacing.medium) {
             header(system)
+            if model.isMonitoringPaused { pausedNotice }
             vitals(system)
             if let item = model.attention.first {
                 AttentionRow(item: item)
@@ -75,7 +79,9 @@ struct MenuBarPanel: View {
             Image("MenuBarIcon").foregroundStyle(PulseColor.brand)
             Text("Oriv Pulse").font(PulseType.headline)
             Spacer()
-            if let first = model.attention.first {
+            if model.isMonitoringPaused {
+                Label("Paused", systemImage: "pause.circle").font(PulseType.caption).foregroundStyle(.secondary)
+            } else if let first = model.attention.first {
                 StatusBadge(.elevated, text: first.kind == .memoryPressure(.critical) ? "Memory critical" : "Needs attention")
             } else if system.memory.pressure != .normal {
                 StatusBadge(StatusLevel(pressure: system.memory.pressure), text: "Memory \(system.memory.pressure.label.lowercased())")
@@ -86,6 +92,19 @@ struct MenuBarPanel: View {
                     .symbolRenderingMode(.hierarchical)
             }
         }
+    }
+
+    private var pausedNotice: some View {
+        HStack {
+            if let until = model.monitoringPausedUntil, until != .distantFuture {
+                Text("Paused until \(until.formatted(date: .omitted, time: .shortened)). These are the last readings.")
+            } else {
+                Text("Monitoring is paused. These are the last readings.")
+            }
+            Spacer()
+            Button("Resume") { model.resumeMonitoring() }.controlSize(.small)
+        }
+        .font(PulseType.detail).foregroundStyle(.secondary)
     }
 
     private func vitals(_ system: SystemStats) -> some View {
@@ -160,6 +179,7 @@ struct MenuBarPanel: View {
                     NSApp.activate()
                     openSettings()
                 }
+                PauseMonitoringMenu(model: model)
                 Divider()
                 Button("Quit Oriv Pulse") { model.quitPulse() }
             } label: {
@@ -291,5 +311,32 @@ enum MenuBarGraph {
         }
         image.isTemplate = true
         return image
+    }
+}
+
+/// CPU over memory in two short lines, for menu bars with little room (such as beside a notch).
+/// A template image of fixed width, so changing digits never shift other menu bar items.
+enum StackedReading {
+    static let size = NSSize(width: 43, height: 20)
+
+    static func image(cpu: String, memory: String) -> NSImage {
+        let image = NSImage(size: size, flipped: true) { rect in
+            draw("CPU", cpu, y: 0, in: rect)
+            draw("MEM", memory, y: 10, in: rect)
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
+    private static func draw(_ title: String, _ value: String, y: CGFloat, in rect: NSRect) {
+        let label = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 7.5, weight: .semibold), .foregroundColor: NSColor.black.withAlphaComponent(0.75),
+        ])
+        let number = NSAttributedString(string: value, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold), .foregroundColor: NSColor.black,
+        ])
+        label.draw(at: NSPoint(x: 0, y: y + 1.2))
+        number.draw(at: NSPoint(x: rect.maxX - number.size().width, y: y - 0.5))
     }
 }

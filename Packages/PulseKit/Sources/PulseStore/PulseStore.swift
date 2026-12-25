@@ -18,6 +18,8 @@ public struct SystemPoint: Sendable, Identifiable, Hashable {
     public var appPower: Double = 0
     public var batteryLevel: Double? = nil
     public var onBattery = false
+    /// Minutes actually recorded in this point (1 for a minute row, up to 60 for an hour).
+    public var minutes: Int = 1
 }
 
 public struct AppPoint: Sendable, Identifiable, Hashable {
@@ -77,8 +79,7 @@ public struct RetentionPolicy: Sendable {
 
 /// Local history database. Everything stays in the user's Library folder on this Mac.
 ///
-/// Minute rows feed the 24-hour views; hourly roll-ups (kept 31 days) are written
-/// now so 7- and 30-day views have data from day one.
+/// Minute rows feed the views up to 24 hours; hourly roll-ups feed the 7- and 30-day views.
 public actor PulseStore {
     public nonisolated let url: URL
     private let db: SQLiteConnection
@@ -363,9 +364,12 @@ public actor PulseStore {
         let table = minutes ? "system_minutes" : "system_hours"
         let power = minutes ? "power_minutes" : "power_hours"
         let powerMinutes = minutes ? "(p.power_avg IS NOT NULL)" : "p.power_minutes"
+        // An hour covers as many minutes as the app recorded most often in it (macOS itself is always running).
+        let recorded = minutes ? "1" : "IFNULL((SELECT MAX(h.minutes) FROM app_hours h WHERE h.ts = s.ts), 60)"
         return try db.prepare("""
         SELECT s.ts, s.cpu_avg, s.cpu_max, s.mem_used_avg, s.mem_total, s.pressure_max,
-               p.power_avg, p.power_max, IFNULL(\(powerMinutes), 0), IFNULL(p.app_power, 0), p.battery_level, IFNULL(p.on_battery, 0)
+               p.power_avg, p.power_max, IFNULL(\(powerMinutes), 0), IFNULL(p.app_power, 0), p.battery_level, IFNULL(p.on_battery, 0),
+               \(recorded)
         FROM \(table) s LEFT JOIN \(power) p ON p.ts = s.ts
         WHERE s.ts >= ? AND s.ts <= ? ORDER BY s.ts
         """).query(range(interval)) { row in
@@ -373,7 +377,8 @@ public actor PulseStore {
                         cpuMax: row.double(2), memoryUsed: row.double(3), memoryTotal: row.double(4),
                         pressure: MemoryPressure(rawValue: Int(row.int(5))) ?? .normal,
                         power: row.optionalDouble(6), powerMax: row.optionalDouble(7), powerMinutes: Int(row.int(8)),
-                        appPower: row.double(9), batteryLevel: row.optionalDouble(10), onBattery: row.int(11) != 0)
+                        appPower: row.double(9), batteryLevel: row.optionalDouble(10), onBattery: row.int(11) != 0,
+                        minutes: Int(row.int(12)))
         }
     }
 
@@ -408,16 +413,18 @@ public actor PulseStore {
         """).query(range(interval) + [.int(Int64(limit))], row: Self.summary)
     }
 
-    /// The apps that used the most CPU (and memory) in the minute containing `date`:
-    /// the answer to "what caused this spike?".
-    public func appsAt(_ date: Date, limit: Int = 8) throws -> [AppUsageSummary] {
-        let minute = Int64(date.timeIntervalSince1970) / 60 * 60
+    /// The apps that used the most CPU (and memory) in the minute, or the hour when `hourly`, containing
+    /// `date`: the answer to "what caused this spike?".
+    public func appsAt(_ date: Date, hourly: Bool = false, limit: Int = 8) throws -> [AppUsageSummary] {
+        let step: Int64 = hourly ? 3600 : 60
+        let start = Int64(date.timeIntervalSince1970) / step * step
+        let minutes = hourly ? "m.minutes" : "1"
         return try db.prepare("""
         SELECT m.app_key, a.name, a.bundle_id, a.bundle_path, a.kind, m.cpu_seconds, m.cpu_max,
-               m.mem_avg, m.mem_max, m.energy, 1, m.energy / 60.0
-        FROM app_minutes m JOIN apps a ON a.app_key = m.app_key
-        WHERE m.ts = ? ORDER BY m.cpu_avg DESC LIMIT ?
-        """).query([.int(minute), .int(Int64(limit))], row: Self.summary)
+               m.mem_avg, m.mem_max, m.energy, \(minutes), m.energy * \(minutes) / 60.0
+        FROM \(hourly ? "app_hours" : "app_minutes") m JOIN apps a ON a.app_key = m.app_key
+        WHERE m.ts = ? ORDER BY m.cpu_seconds DESC LIMIT ?
+        """).query([.int(start), .int(Int64(limit))], row: Self.summary)
     }
 
     public func events(_ interval: DateInterval) throws -> [StoredEvent] {
@@ -430,14 +437,15 @@ public actor PulseStore {
         }
     }
 
-    /// CSV of per-app minute rows, for export.
+    /// CSV of per-app rows, for export: one per minute up to a day, one per hour for longer ranges.
     public func exportCSV(_ interval: DateInterval) throws -> String {
-        var lines = ["timestamp,app,bundle_id,kind,cpu_avg_percent,cpu_max_percent,cpu_seconds,memory_avg_bytes,memory_max_bytes,disk_read_bps,disk_write_bps,energy_w,processes"]
+        var lines = ["timestamp,app,bundle_id,kind,cpu_avg_percent,cpu_max_percent,cpu_seconds,memory_avg_bytes,memory_max_bytes,disk_read_bps,disk_write_bps,energy_w,processes,minutes"]
         let formatter = ISO8601DateFormatter()
+        let source = exportSource(interval)
         let rows = try db.prepare("""
         SELECT m.ts, a.name, a.bundle_id, a.kind, m.cpu_avg, m.cpu_max, m.cpu_seconds, m.mem_avg, m.mem_max,
-               m.disk_read, m.disk_write, m.energy, m.procs
-        FROM app_minutes m JOIN apps a ON a.app_key = m.app_key
+               m.disk_read, m.disk_write, m.energy, m.procs, \(source.minutes)
+        FROM \(source.table) m JOIN apps a ON a.app_key = m.app_key
         WHERE m.ts >= ? AND m.ts <= ? ORDER BY m.ts, a.name
         """).query(range(interval)) { row -> String in
             func quoted(_ value: String?) -> String { "\"" + (value ?? "").replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
@@ -446,32 +454,34 @@ public actor PulseStore {
                     String(format: "%.2f", row.double(4)), String(format: "%.2f", row.double(5)),
                     String(format: "%.2f", row.double(6)), String(Int64(row.double(7))), String(Int64(row.double(8))),
                     String(format: "%.0f", row.double(9)), String(format: "%.0f", row.double(10)),
-                    String(format: "%.3f", row.double(11)), String(row.int(12))].joined(separator: ",")
+                    String(format: "%.3f", row.double(11)), String(row.int(12)), String(row.int(13))].joined(separator: ",")
         }
         lines.append(contentsOf: rows)
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// The same per-app rows as the CSV, plus whole-Mac minutes, as JSON for scripts and spreadsheets.
+    /// The same per-app rows as the CSV, plus whole-Mac rows, as JSON for scripts and spreadsheets.
     public func exportJSON(_ interval: DateInterval, now: Date = Date()) throws -> Data {
+        let source = exportSource(interval)
         let apps = try db.prepare("""
         SELECT m.ts, a.name, a.bundle_id, a.kind, m.cpu_avg, m.cpu_max, m.cpu_seconds, m.mem_avg, m.mem_max,
-               m.disk_read, m.disk_write, m.energy, m.procs
-        FROM app_minutes m JOIN apps a ON a.app_key = m.app_key
+               m.disk_read, m.disk_write, m.energy, m.procs, \(source.minutes)
+        FROM \(source.table) m JOIN apps a ON a.app_key = m.app_key
         WHERE m.ts >= ? AND m.ts <= ? ORDER BY m.ts, a.name
         """).query(range(interval)) { row in
             ExportedAppMinute(timestamp: Date(timeIntervalSince1970: TimeInterval(row.int(0))), app: row.text(1) ?? "",
                               bundleID: row.text(2), kind: row.text(3) ?? "", cpuAveragePercent: row.double(4),
                               cpuMaxPercent: row.double(5), cpuSeconds: row.double(6), memoryAverageBytes: Int64(row.double(7)),
                               memoryMaxBytes: Int64(row.double(8)), diskReadBytesPerSecond: row.double(9),
-                              diskWriteBytesPerSecond: row.double(10), powerWatts: row.double(11), processes: Int(row.int(12)))
+                              diskWriteBytesPerSecond: row.double(10), powerWatts: row.double(11), processes: Int(row.int(12)),
+                              minutes: Int(row.int(13)))
         }
         let system = try systemSeries(DateInterval(start: interval.start, end: interval.end))
             .map { point in
                 ExportedSystemMinute(timestamp: point.date, cpuAveragePercent: point.cpuAverage, cpuMaxPercent: point.cpuMax,
                                      memoryUsedBytes: Int64(point.memoryUsed), memoryTotalBytes: Int64(point.memoryTotal),
                                      memoryPressure: point.pressure.label, macPowerWatts: point.power,
-                                     appPowerWatts: point.appPower, batteryLevel: point.batteryLevel)
+                                     appPowerWatts: point.appPower, batteryLevel: point.batteryLevel, minutes: point.minutes)
             }
         let export = HistoryExport(exportedAt: now, start: interval.start, end: interval.end,
                                    resolution: usesMinutes(interval) ? "minute" : "hour", system: system, apps: apps)
@@ -479,6 +489,10 @@ public actor PulseStore {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(export)
+    }
+
+    private func exportSource(_ interval: DateInterval) -> (table: String, minutes: String) {
+        usesMinutes(interval) ? ("app_minutes", "1") : ("app_hours", "m.minutes")
     }
 
     /// Size on disk including the write-ahead log.
@@ -506,7 +520,7 @@ struct HistoryExport: Codable {
     var exportedAt: Date
     var start: Date
     var end: Date
-    /// "minute" for ranges up to a day, otherwise "hour" (system rows only; app rows are always minutes).
+    /// What one row covers: "minute" for ranges up to a day, otherwise "hour".
     var resolution: String
     var system: [ExportedSystemMinute]
     var apps: [ExportedAppMinute]
@@ -522,6 +536,8 @@ struct ExportedSystemMinute: Codable {
     var macPowerWatts: Double?
     var appPowerWatts: Double
     var batteryLevel: Double?
+    /// Minutes recorded in this row (1 for a minute row, up to 60 for an hour).
+    var minutes: Int
 }
 
 struct ExportedAppMinute: Codable {
@@ -538,4 +554,5 @@ struct ExportedAppMinute: Codable {
     var diskWriteBytesPerSecond: Double
     var powerWatts: Double
     var processes: Int
+    var minutes: Int
 }

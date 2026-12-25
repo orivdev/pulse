@@ -12,6 +12,21 @@ struct InsightsView: View {
         let system = model.snapshot.system
         ScrollView {
             VStack(alignment: .leading, spacing: PulseSpacing.xl) {
+                if let pause = model.systemPause {
+                    PulseCard {
+                        HStack(alignment: .top, spacing: PulseSpacing.small) {
+                            Image(systemName: StatusLevel.elevated.symbol).foregroundStyle(StatusLevel.elevated.color)
+                            VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
+                                Text(PauseText.title).font(PulseType.bodyEmphasized)
+                                Text(PauseText.message(pause) + " Other apps may still be paused: press ⌥⌘Esc to see and resume them.")
+                                    .font(PulseType.detail).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: PulseSpacing.small)
+                            Button("Dismiss") { model.systemPause = nil }.controlSize(.small)
+                        }
+                    }
+                }
                 if !model.attention.isEmpty {
                     PulseCard {
                         VStack(alignment: .leading, spacing: PulseSpacing.medium) {

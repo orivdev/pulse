@@ -71,5 +71,5 @@ Pulse is a performance monitor, so its own cost is part of the design.
 - Light and dark appearance, and bright, dark and busy wallpapers
 - Reduce Transparency, Increase Contrast and Reduce Motion
 - VoiceOver through Overview tiles, tables, charts and the menu bar dropdown
-- Full Keyboard Access: ⌘1–⌘5 switch sections; tables, search and confirmation dialogs work from the keyboard
+- Full Keyboard Access: ⌘1–⌘6 switch sections, ⇧⌘P switches apps and processes, ⌘I shows the inspector; tables, search and confirmation dialogs work from the keyboard
 - Larger text in tables and forms

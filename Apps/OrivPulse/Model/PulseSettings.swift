@@ -7,11 +7,12 @@ import PulseCore
 @Observable
 final class PulseSettings {
     enum MenuBarDisplay: String, CaseIterable, Identifiable {
-        case cpuAndMemory, cpu, memory, cpuGraph, iconOnly
+        case cpuAndMemory, stacked, cpu, memory, cpuGraph, iconOnly
         var id: String { rawValue }
         var title: String {
             switch self {
             case .cpuAndMemory: "CPU and memory"
+            case .stacked: "CPU and memory, stacked (narrower)"
             case .cpu: "CPU only"
             case .memory: "Memory only"
             case .cpuGraph: "CPU graph"
@@ -28,6 +29,8 @@ final class PulseSettings {
     var hideDockIconWhenClosed: Bool { didSet { defaults.set(hideDockIconWhenClosed, forKey: Keys.hideDock) } }
     var openWindowAtLaunch: Bool { didSet { defaults.set(openWindowAtLaunch, forKey: Keys.openAtLaunch) } }
     var hasCompletedOnboarding: Bool { didSet { defaults.set(hasCompletedOnboarding, forKey: Keys.onboarded) } }
+    /// Blocks every connection Pulse can make, including Check for Updates.
+    var offlineMode: Bool { didSet { defaults.set(offlineMode, forKey: Keys.offlineMode) } }
     var recordHistory: Bool { didSet { defaults.set(recordHistory, forKey: Keys.recordHistory) } }
     /// How long hourly summaries, alerts and app launches are kept.
     var historyDays: Int { didSet { defaults.set(historyDays, forKey: Keys.historyDays) } }
@@ -43,13 +46,15 @@ final class PulseSettings {
         hideDockIconWhenClosed = defaults.object(forKey: Keys.hideDock) as? Bool ?? true
         openWindowAtLaunch = defaults.object(forKey: Keys.openAtLaunch) as? Bool ?? true
         hasCompletedOnboarding = defaults.bool(forKey: Keys.onboarded)
+        offlineMode = defaults.bool(forKey: Keys.offlineMode)
         recordHistory = defaults.object(forKey: Keys.recordHistory) as? Bool ?? true
         historyDays = defaults.object(forKey: Keys.historyDays) as? Int ?? 30
         alertRules = defaults.data(forKey: Keys.alertRules)
             .flatMap { try? JSONDecoder().decode(AlertRules.self, from: $0) } ?? AlertRules()
     }
 
-    private enum Keys {
+    enum Keys {
+        static let offlineMode = "offlineMode"
         static let sampleInterval = "sampleInterval"
         static let menuBarDisplay = "menuBarDisplay"
         static let hideDock = "hideDockIconWhenClosed"

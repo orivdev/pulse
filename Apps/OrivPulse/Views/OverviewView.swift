@@ -72,6 +72,7 @@ private struct StatusStrip: View {
 
     private func headline(_ system: SystemStats) -> (StatusLevel, String) {
         if model.snapshot.date == .distantPast { return (.normal, "Measuring your Mac…") }
+        if model.isMonitoringPaused { return (.elevated, "Monitoring is paused") }
         if let first = model.attention.first {
             let level: StatusLevel = if case .memoryPressure(.critical) = first.kind { .critical } else { .elevated }
             return (level, model.attention.count == 1 ? "One thing needs attention" : "\(model.attention.count) things need attention")

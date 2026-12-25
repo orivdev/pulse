@@ -12,6 +12,7 @@ import SwiftUI
     static let shared = Updater()
 
     @ObservationIgnored private let controller: SPUStandardUpdaterController?
+    @ObservationIgnored private let updaterDelegate = OfflineGuard()
     @ObservationIgnored private let userDriverDelegate = GentleReminders()
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
 
@@ -29,7 +30,7 @@ import SwiftUI
         }
         // Sparkle asks before its first automatic check (on the second launch), so nothing is sent
         // until the person agrees or turns checking on in Settings.
-        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil,
+        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: updaterDelegate,
                                                       userDriverDelegate: userDriverDelegate)
         self.controller = controller
         let updater = controller.updater
@@ -70,6 +71,18 @@ import SwiftUI
             guard let updater = controller?.updater, updater.automaticallyDownloadsUpdates != automaticallyDownloads else { return }
             updater.automaticallyDownloadsUpdates = automaticallyDownloads
         }
+    }
+}
+
+/// Refuses every update check, scheduled or asked for, while Offline mode is on. Sparkle asks before it
+/// connects, so nothing leaves the Mac.
+private final class OfflineGuard: NSObject, SPUUpdaterDelegate {
+    func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
+        guard UserDefaults.standard.bool(forKey: PulseSettings.Keys.offlineMode) else { return }
+        throw NSError(domain: "dev.oriv.pulse", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "Oriv Pulse is in Offline mode.",
+            NSLocalizedRecoverySuggestionErrorKey: "Turn it off in Settings ▸ Privacy to check for updates.",
+        ])
     }
 }
 

@@ -16,14 +16,21 @@ enum DebugSnapshots {
         Task {
             // Hide the main window as soon as it exists, and let a few samples (and a history minute) arrive.
             // Park the window off-screen (it still renders) so the person at the Mac isn't disturbed.
-            for _ in 0..<40 {
-                if let window = mainWindow() { park(window, size: NSSize(width: 1280, height: 820)) }
+            for attempt in 0..<40 {
+                if let window = mainWindow() {
+                    park(window, size: NSSize(width: 1280, height: 820))
+                } else if attempt == 8 {
+                    model.openWindowAction?(WindowID.main) // macOS doesn't open it when launched from a script
+                }
                 try? await Task.sleep(for: .milliseconds(250))
             }
             guard let window = mainWindow() else { return NSApp.terminate(nil) }
             try? await Task.sleep(for: .seconds(6))
 
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            // `--appearance light` or `dark` captures just one.
+            let arguments = ProcessInfo.processInfo.arguments
+            let only = arguments.firstIndex(of: "--appearance").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] where only == nil || (only == "dark") == (appearance == .darkAqua) {
                 let suffix = appearance == .aqua ? "light" : "dark"
                 // Set app-wide, as system dark mode does. Setting only the window's appearance left
                 // SwiftUI content light in earlier captures.
@@ -33,6 +40,7 @@ enum DebugSnapshots {
                 let screens: [(String, SidebarItem, ActivityMode)] = [
                     ("overview", .overview, .apps), ("apps", .activity, .apps), ("processes", .activity, .processes),
                     ("power", .power, .apps), ("history", .history, .apps), ("insights", .insights, .apps),
+                    ("storage", .storage, .apps),
                 ]
                 for (name, section, mode) in screens {
                     model.section = section
@@ -41,11 +49,20 @@ enum DebugSnapshots {
                         model.selectedAppKey = model.snapshot.apps.filter { $0.kind == .app }
                             .max { $0.memoryBytes < $1.memoryBytes }?.key
                     }
+                    if name == "storage", model.storage.lastScan == nil {
+                        model.storage.scan()
+                        while model.storage.isScanning { try? await Task.sleep(for: .milliseconds(200)) }
+                    }
                     try? await Task.sleep(for: .seconds(2))
                     capture(window, to: folder.appending(path: "\(name)-\(suffix).png"))
                 }
                 render(MenuBarPanel().environment(model).environment(model.settings), width: PulseLayout.menuBarPanelWidth, appearance: appearance,
                        to: folder.appending(path: "menubar-\(suffix).png"))
+                for isWide in [false, true] {
+                    render(MacStatusView(reading: .placeholder, isWide: isWide).padding(16).frame(height: 164),
+                           width: isWide ? 344 : 164, appearance: appearance,
+                           to: folder.appending(path: "widget-\(isWide ? "medium" : "small")-\(suffix).png"))
+                }
                 render(OnboardingView().environment(model).environment(model.settings), width: 520, appearance: appearance,
                        to: folder.appending(path: "onboarding-\(suffix).png"))
                 render(SettingsView().environment(model).environment(model.settings), width: 560, appearance: appearance,
@@ -55,7 +72,13 @@ enum DebugSnapshots {
                 render(HStack { Text("\(Image("MenuBarIcon")) \(Image(nsImage: MenuBarGraph.image(MenuBarGraph.sample)))") }
                         .font(.system(size: 13)).padding(8), width: 120, appearance: appearance,
                        to: folder.appending(path: "menubar-graph-\(suffix).png"))
+                render(HStack { Text("\(Image("MenuBarIcon")) \(Image(nsImage: StackedReading.image(cpu: "14%", memory: "78%")))") }
+                        .font(.system(size: 13)).padding(8), width: 120, appearance: appearance,
+                       to: folder.appending(path: "menubar-stacked-\(suffix).png"))
             }
+            let latest = model.latest
+            SampleHistory.removeTemporaryStore()
+            print("Last reading: \(latest.date), baseline \(latest.isBaseline), CPU \(latest.system.cpu.total), minutes seen \(model.live.count)")
             NSApp.appearance = nil
             model.quitPulse()
         }
@@ -87,13 +110,20 @@ enum DebugSnapshots {
         window.orderOut(nil)
     }
 
-    /// Uses the system screencapture tool on this window only (real GPU-rendered pixels, incl. Liquid Glass).
+    private typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+
+    /// Real GPU-rendered pixels of this window only, including Liquid Glass and charts. macOS lets an app
+    /// capture its own windows without Screen Recording permission, but only through this older call, which
+    /// the SDK no longer declares. ScreenCaptureKit would ask for permission.
     private static func capture(_ window: NSWindow, to url: URL) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        process.arguments = ["-x", "-o", "-l", String(window.windowNumber), url.path]
-        try? process.run()
-        process.waitUntilExit()
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
+        let create = unsafeBitCast(symbol, to: WindowImage.self)
+        // Only this window (8), without its shadow (1), at full resolution (8).
+        guard let image = create(.null, 8, UInt32(window.windowNumber), 1 | 8)?.takeRetainedValue() else {
+            print("Couldn't capture \(url.lastPathComponent)")
+            return
+        }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
     }
 }
 #endif
