@@ -302,8 +302,22 @@ public actor PulseStore {
             .run([.text(String(currentHour - 3600))])
     }
 
+    /// Hours are normally summarized when the next one starts recording. If Pulse stopped partway through
+    /// an hour and comes back a day or more later, that hour must be summarized before its minutes go.
+    private func summarizeMinutes(before cutoff: Int64) throws {
+        let first = try db.prepare("SELECT MIN(ts) FROM system_minutes").query { $0.int(0) }.first ?? 0
+        guard first > 0, first < cutoff else { return }
+        let last = try db.prepare("SELECT value FROM meta WHERE key = 'rolled_through'")
+            .query { Int64($0.text(0) ?? "") }.first ?? nil
+        // Through the hour the cutoff falls in, but never moving back over hours already summarized.
+        let through = cutoff + 3600
+        guard through / 3600 * 3600 - 3600 > last ?? 0 else { return }
+        try db.transaction { try rollUpHours(through: through) }
+    }
+
     public func prune(now: Date = Date()) throws {
         let current = now.timeIntervalSince1970
+        try summarizeMinutes(before: Int64(current - retention.minutes))
         try db.prepare("DELETE FROM app_minutes WHERE ts < ?").run([.int(Int64(current - retention.minutes))])
         try db.prepare("DELETE FROM system_minutes WHERE ts < ?").run([.int(Int64(current - retention.minutes))])
         try db.prepare("DELETE FROM app_hours WHERE ts < ?").run([.int(Int64(current - retention.hours))])

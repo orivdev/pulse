@@ -198,6 +198,21 @@ private func makeSnapshot(at date: Date, interval: TimeInterval = 5, apps: [AppS
         #expect(try await store.appSeries(appKey: "a", DateInterval(start: old - 60, end: old + 60)).isEmpty)
     }
 
+    /// Pulse stopped partway through an hour, then started again after its minutes expired.
+    @Test func pruneSummarizesAnUnfinishedHourFirst() async throws {
+        let (store, start) = try await twoHours()
+        let week = DateInterval(start: start - 5 * 86_400, end: start + 2 * 86_400)
+        let later = start + 3 * 86_400
+        try await store.setRetention(days: 30, now: later)
+        #expect(try await store.systemSeries(DateInterval(start: start, end: start + 7200)).isEmpty)
+        #expect(try await store.systemSeries(week).map(\.minutes) == [30, 60, 1])
+        #expect(try await store.appsAt(start + 7200 + 60).isEmpty)
+
+        // Pruning again keeps the summaries as they are.
+        try await store.prune(now: later + 7200)
+        #expect(try await store.systemSeries(week).map(\.minutes) == [30, 60, 1])
+    }
+
     @Test func recordsPowerAndEnergyUsed() async throws {
         let store = try temporaryStore()
         let start = Date(timeIntervalSince1970: 1_800_000_000 / 3600 * 3600)
