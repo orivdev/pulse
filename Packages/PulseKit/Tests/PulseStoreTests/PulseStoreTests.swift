@@ -271,5 +271,55 @@ private func makeSnapshot(at date: Date, interval: TimeInterval = 5, apps: [AppS
         #expect(try await store.launches(appKey: "old", all).isEmpty)
         #expect(try await store.launches(appKey: "new", all).count == 1)
     }
-}
 
+    /// Two full hours, the first with a 30-minute gap, plus the start of a third so both are rolled up.
+    private func twoHours() async throws -> (PulseStore, Date) {
+        let store = try temporaryStore()
+        let start = Date(timeIntervalSince1970: 1_800_000_000 / 3600 * 3600)
+        var aggregator = MinuteAggregator()
+        for minute in 0...121 where !(30..<60).contains(minute) {
+            let date = start + TimeInterval(minute * 60)
+            let apps = minute < 60 ? [makeApp("render", cpu: 200, memory: 100_000_000), makeApp("mail", cpu: 10, memory: 100_000_000)]
+                                   : [makeApp("mail", cpu: 10, memory: 100_000_000)]
+            if let record = aggregator.add(makeSnapshot(at: date, interval: 60, apps: apps, power: 12)) {
+                try await store.record(record, now: date)
+            }
+        }
+        return (store, start)
+    }
+
+    @Test func weekViewKnowsHowManyMinutesWereRecorded() async throws {
+        let (store, start) = try await twoHours()
+        let week = DateInterval(start: start - 5 * 86_400, end: start + 2 * 86_400)
+        let hours = try await store.systemSeries(week)
+        #expect(hours.map(\.minutes) == [30, 60])
+        let minutes = try await store.systemSeries(DateInterval(start: start, end: start + 7200))
+        #expect(minutes.allSatisfy { $0.minutes == 1 })
+        #expect(minutes.count == 91)
+    }
+
+    @Test func namesTheAppsBehindABusyHour() async throws {
+        let (store, start) = try await twoHours()
+        let first = try await store.appsAt(start + 1234, hourly: true)
+        #expect(first.map(\.appKey) == ["render", "mail"])
+        #expect(first.first?.activeMinutes == 30)
+        #expect(abs((first.first?.cpuAverageWhileActive ?? 0) - 200) < 0.0001)
+        #expect(try await store.appsAt(start + 3600, hourly: true).map(\.appKey) == ["mail"])
+        #expect(try await store.appsAt(start + 61).first?.activeMinutes == 1)
+    }
+
+    @Test func exportsHoursForLongRanges() async throws {
+        let (store, start) = try await twoHours()
+        let week = DateInterval(start: start - 5 * 86_400, end: start + 2 * 86_400)
+        let csv = try await store.exportCSV(week).split(separator: "\n")
+        #expect(csv.count == 4) // header, render and mail in the first hour, mail in the second
+        #expect(csv[0].hasSuffix(",minutes"))
+        #expect(csv.dropFirst().map { $0.split(separator: ",").last } == ["30", "30", "60"])
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let export = try decoder.decode(HistoryExport.self, from: try await store.exportJSON(week))
+        #expect(export.resolution == "hour")
+        #expect(export.apps.map(\.minutes) == [30, 30, 60])
+        #expect(export.system.map(\.minutes) == [30, 60])
+    }
+}

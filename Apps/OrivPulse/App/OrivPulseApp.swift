@@ -82,11 +82,38 @@ struct PulseCommands: Commands {
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
             }
         }
+        CommandGroup(after: .toolbar) {
+            Button(model.activityMode == .apps ? "Show Processes" : "Show Apps") {
+                model.activityMode = model.activityMode == .apps ? .processes : .apps
+                model.openMainWindow(section: .activity)
+            }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+        }
+        CommandGroup(after: .appSettings) {
+            PauseMonitoringMenu(model: model)
+        }
         #if DEBUG
         CommandGroup(after: .help) {
             Button("Design Gallery") { openWindow(id: WindowID.gallery) }
         }
         #endif
+    }
+}
+
+/// Pause and resume, in the app menu and the menu bar panel's More menu.
+struct PauseMonitoringMenu: View {
+    let model: PulseModel
+
+    var body: some View {
+        if model.isMonitoringPaused {
+            Button("Resume Monitoring") { model.resumeMonitoring() }
+        } else {
+            Menu("Pause Monitoring") {
+                Button("For 1 Hour") { model.pauseMonitoring(for: 3600) }
+                Button("For 4 Hours") { model.pauseMonitoring(for: 4 * 3600) }
+                Button("Until I Resume") { model.pauseMonitoring() }
+            }
+        }
     }
 }
 

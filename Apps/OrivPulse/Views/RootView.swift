@@ -30,6 +30,7 @@ struct RootView: View {
             case .power: PowerView()
             case .history: HistoryView()
             case .insights: InsightsView()
+            case .storage: StorageView()
             }
         }
         .frame(minWidth: 900, minHeight: 600)
@@ -54,7 +55,14 @@ private struct SidebarFooter: View {
     @Environment(PulseModel.self) private var model
 
     var body: some View {
-        if let own = model.ownUsage {
+        if model.isMonitoringPaused {
+            Button("Monitoring paused. Resume", systemImage: "play.fill") { model.resumeMonitoring() }
+                .buttonStyle(.link)
+                .font(PulseType.caption)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, PulseSpacing.large)
+                .padding(.vertical, PulseSpacing.medium)
+        } else if let own = model.ownUsage {
             Label {
                 Text("Pulse · \(PulseFormat.percent(own.cpuPercent)) CPU · \(PulseFormat.bytes(own.memoryBytes))")
                     .monospacedDigit()

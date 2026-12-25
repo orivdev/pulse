@@ -5,7 +5,7 @@ import PulseStore
 import SwiftUI
 
 enum SidebarItem: String, CaseIterable, Identifiable {
-    case overview, activity, power, history, insights
+    case overview, activity, power, history, insights, storage
 
     var id: String { rawValue }
 
@@ -16,6 +16,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .power: "Power"
         case .history: "History"
         case .insights: "Insights"
+        case .storage: "Storage"
         }
     }
 
@@ -26,6 +27,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
         case .power: "bolt"
         case .history: "clock.arrow.circlepath"
         case .insights: "stethoscope"
+        case .storage: "internaldrive"
         }
     }
 }
@@ -93,6 +95,7 @@ enum QuitTarget: Identifiable {
 @Observable
 final class PulseModel {
     let settings = PulseSettings()
+    let storage = StorageModel()
 
     /// The snapshot views display. Published only while some Pulse UI is on screen, so a hidden
     /// window costs nothing; `latest` always holds the newest reading.
@@ -123,9 +126,16 @@ final class PulseModel {
     var processSearch = ""
     /// Selected app in Activity ▸ Apps; kept here so it survives switching sections.
     var selectedAppKey: String?
+    /// The inspector beside Activity's tables (⌘I), shared by Apps and Processes.
+    var showActivityInspector = true
     /// True while a floating action bar sits at the bottom of the window, so toasts appear above it.
     var hasFloatingBar = false
     var quitTarget: QuitTarget?
+    /// Set while the person has paused monitoring; `.distantFuture` means until they resume it.
+    private(set) var monitoringPausedUntil: Date?
+    var isMonitoringPaused: Bool { monitoringPausedUntil != nil }
+    /// The latest stretch in which macOS didn't let Pulse run, until it's dismissed.
+    var systemPause: DateInterval?
 
     @ObservationIgnored let store: PulseStore?
     /// Set by any SwiftUI view that can open windows (the menu bar label, the main window).
@@ -143,6 +153,8 @@ final class PulseModel {
     @ObservationIgnored private var lastScanWasForDisplay = false
     /// Finished minutes not yet written. Written in batches while no Pulse UI is visible.
     @ObservationIgnored private var pendingMinutes: [MinuteRecord] = []
+    @ObservationIgnored private var pauseDetector = PauseDetector()
+    @ObservationIgnored private var resumeTimer: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var visibleSurfaces = Set<String>()
     @ObservationIgnored private var guiAppCache: [Int32: GUIAppInfo]?
@@ -171,7 +183,18 @@ final class PulseModel {
             // Debug builds (dev.oriv.pulse.debug), including --snapshot runs, keep their own
             // history so they can't lock or prune the installed app's.
             let isDebugBuild = Bundle.main.bundleIdentifier?.hasSuffix(".debug") == true
-            store = try PulseStore(url: PulseStore.defaultURL(folder: isDebugBuild ? "Oriv Pulse Debug" : "Oriv Pulse"))
+            let url = try PulseStore.defaultURL(folder: isDebugBuild ? "Oriv Pulse Debug" : "Oriv Pulse")
+            #if DEBUG
+            store = try PulseStore(url: SampleHistory.isRequested ? SampleHistory.temporaryStoreURL() : url)
+            if SampleHistory.isRequested, let store {
+                Task {
+                    try? await SampleHistory.fill(store)
+                    historyRevision += 1
+                }
+            }
+            #else
+            store = try PulseStore(url: url)
+            #endif
         } catch {
             store = nil
             storeError = "History is unavailable: \(error.localizedDescription)"
@@ -182,7 +205,7 @@ final class PulseModel {
             MainActor.assumeIsolated { self?.pauseForSleep() }
         })
         observers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.resumeAfterWake() }
+            MainActor.assumeIsolated { self?.resumeSampling() }
         })
         // The list of open apps only changes when one launches or quits.
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -250,12 +273,13 @@ final class PulseModel {
     // MARK: Sampling loop
 
     func start() {
-        guard loop == nil else { return }
+        guard loop == nil, !isMonitoringPaused else { return }
         // Utility QoS lets macOS run sampling on efficiency cores.
         loop = Task(priority: .utility) { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.tick()
+                if Task.isCancelled { return }
                 await self.sleepUntilNextTick()
             }
         }
@@ -279,21 +303,68 @@ final class PulseModel {
         loop?.cancel()
         pause?.cancel()
         loop = nil
+        pauseDetector.reset()
     }
 
     private func pauseForSleep() {
+        guard !isMonitoringPaused else { return } // nothing is running, and its timer must survive sleep
         stop()
         Task { await flushHistory() }
+        // macOS can announce sleep and then stay awake (something blocks it), and then there's no wake
+        // notification. This clock stands still during real sleep, so it only runs out while awake.
+        resumeTimer?.cancel()
+        resumeTimer = Task {
+            try? await Task.sleep(until: .now + .seconds(300), clock: SuspendingClock())
+            if !Task.isCancelled { resumeSampling() }
+        }
     }
 
-    private func resumeAfterWake() {
+    private func resumeSampling() {
+        // While paused, the timer that ends the pause is the one running; leave it alone.
+        guard !isMonitoringPaused else { return }
+        resumeTimer?.cancel()
         Task {
             await sampler.reset()
             start()
         }
     }
 
+    // MARK: Pausing
+
+    /// Stops all measuring and recording, for `duration` or until `resumeMonitoring()`.
+    func pauseMonitoring(for duration: TimeInterval? = nil) {
+        stop()
+        let until = duration.map { Date().addingTimeInterval($0) } ?? .distantFuture
+        monitoringPausedUntil = until
+        attention = []
+        evaluator = AlertEvaluator()
+        resumeTimer?.cancel()
+        if let duration {
+            resumeTimer = Task {
+                // Wall-clock time, so an hour's pause isn't stretched by sleep.
+                try? await Task.sleep(for: .seconds(duration), tolerance: .seconds(1), clock: .continuous)
+                if !Task.isCancelled { resumeMonitoring() }
+            }
+        }
+        Task { await flushHistory() }
+    }
+
+    func resumeMonitoring() {
+        guard isMonitoringPaused else { return }
+        monitoringPausedUntil = nil
+        resumeSampling()
+    }
+
+    /// macOS froze Pulse (it does this to apps when memory runs out). Say so, and record it in History.
+    private func noteSystemPause(_ interval: DateInterval) async {
+        systemPause = interval
+        guard settings.recordHistory else { return }
+        try? await store?.addEvent(kind: "paused", appKey: nil, title: PauseText.title, message: PauseText.message(interval))
+        historyRevision += 1
+    }
+
     private func tick() async {
+        if let interval = pauseDetector.check() { await noteSystemPause(interval) }
         let backgroundInterval = max(Self.backgroundScanInterval, settings.sampleInterval)
         guard isUIVisible || isScanStale(interval: backgroundInterval) else {
             await lightTick()
@@ -316,13 +387,14 @@ final class PulseModel {
         guard !snapshot.isBaseline else { return }
 
         let alerts = evaluator.evaluate(apps: snapshot.apps, pressure: snapshot.system.memory.pressure,
-                                        at: snapshot.date, rules: settings.alertRules)
+                                        disk: snapshot.system.disk, at: snapshot.date, rules: settings.alertRules)
         if attention != evaluator.attention { attention = evaluator.attention }
         for alert in alerts {
             NotificationManager.deliver(alert)
             let kind: String = switch alert.item.kind {
             case .sustainedCPU: "cpu"
             case .memoryPressure: "memory"
+            case .lowStorage: "storage"
             }
             try? await store?.addEvent(kind: kind, appKey: alert.appKey, title: alert.item.title, message: alert.item.detail)
         }
@@ -532,4 +604,14 @@ final class PulseModel {
 enum WindowID {
     static let main = "main"
     static let gallery = "design-gallery"
+}
+
+enum PauseText {
+    static let title = "macOS paused Oriv Pulse"
+
+    static func message(_ interval: DateInterval) -> String {
+        let format = Date.FormatStyle.dateTime.day().month(.abbreviated).hour().minute()
+        return "Nothing was recorded from \(interval.start.formatted(format)) to \(interval.end.formatted(format)) "
+            + "(\(PulseFormat.duration(interval.duration))). macOS usually does this to apps when the Mac runs out of memory."
+    }
 }

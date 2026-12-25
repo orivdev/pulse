@@ -75,6 +75,7 @@ enum NotificationManager {
         switch alert.item.kind {
         case .sustainedCPU: content.categoryIdentifier = categoryCPU
         case .memoryPressure: content.categoryIdentifier = categoryMemory
+        case .lowStorage: break
         }
         if let appKey = alert.appKey { content.userInfo = ["appKey": appKey] }
         content.threadIdentifier = alert.item.id

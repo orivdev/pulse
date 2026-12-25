@@ -29,7 +29,6 @@ enum KindFilter: String, CaseIterable, Identifiable {
 struct AppsView: View {
     @Environment(PulseModel.self) private var model
     @State private var search = ""
-    @State private var showInspector = true
     @State private var sortOrder = [KeyPathComparator(\AppSample.cpuPercent, order: .reverse)]
     @AppStorage("appsColumns") private var columns = StoredColumns<AppSample>()
 
@@ -109,7 +108,7 @@ struct AppsView: View {
         .contextMenu(forSelectionType: String.self) { keys in
             if let key = keys.first, let app = model.app(forKey: key) { AppContextMenu(model: model, app: app) }
         } primaryAction: { keys in
-            if keys.first != nil { showInspector = true }
+            if keys.first != nil { model.showActivityInspector = true }
         }
         .onDeleteCommand {
             if let key = selection, let app = model.app(forKey: key), app.isControllable { model.requestQuit(.app(app)) }
@@ -129,11 +128,12 @@ struct AppsView: View {
                 .help("Choose which kinds of app to show")
             }
             ToolbarItem {
-                Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
-                    .help(showInspector ? "Hide Inspector" : "Show Inspector")
+                Button("Inspector", systemImage: "sidebar.trailing") { model.showActivityInspector.toggle() }
+                    .keyboardShortcut("i", modifiers: .command)
+                    .help(model.showActivityInspector ? "Hide Inspector (⌘I)" : "Show Inspector (⌘I)")
             }
         }
-        .inspector(isPresented: $showInspector) {
+        .inspector(isPresented: $model.showActivityInspector) {
             Group {
                 if let selection {
                     AppDetailView(appKey: selection)
@@ -190,20 +190,13 @@ extension AppSample {
 
 /// Inspector for one app: live numbers, actions, history and its processes.
 struct AppDetailView: View {
-    enum Span: String, CaseIterable, Identifiable {
-        case hour, day
-        var id: String { rawValue }
-        var title: String { self == .hour ? "1 Hour" : "24 Hours" }
-        var seconds: TimeInterval { self == .hour ? 3600 : 86_400 }
-    }
-
     @Environment(PulseModel.self) private var model
     let appKey: String
     @State private var history: [AppPoint] = []
     /// When the app was opened in the last 24 hours (regular apps only).
     @State private var launches: [Date] = []
     @State private var metric: RankMetric = .cpu
-    @State private var span: Span = .hour
+    @State private var span: HistoryRange = .launch ?? .hour
     @State private var chartSelection: Date?
 
     var body: some View {
@@ -309,12 +302,10 @@ struct AppDetailView: View {
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
-            Picker("Range", selection: $span) {
-                ForEach(Span.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden()
+            HistoryRangePicker(range: $span).labelsHidden()
             if history.isEmpty {
-                Text("History appears after Pulse has recorded this app for a minute.")
+                Text(span.isHourly ? "Hourly summaries appear once Pulse has run past the end of an hour."
+                                   : "History appears after Pulse has recorded this app for a minute.")
                     .font(PulseType.detail).foregroundStyle(.secondary)
             } else {
                 let now = Date()
@@ -338,7 +329,7 @@ struct AppDetailView: View {
                     })
                     .frame(height: 140)
                 if let peak = history.max(by: { $0.cpuMax < $1.cpuMax }) {
-                    Text("Peak CPU \(PulseFormat.percent(peak.cpuMax)) at \(peak.date.formatted(date: .omitted, time: .shortened)) · Peak memory \(PulseFormat.bytes(history.map(\.memoryMax).max() ?? 0))")
+                    Text("Peak CPU \(PulseFormat.percent(peak.cpuMax)) \(span.isHourly ? "on" : "at") \(span.moment(peak.date)) · Peak memory \(PulseFormat.bytes(history.map(\.memoryMax).max() ?? 0))")
                         .font(PulseType.caption).foregroundStyle(.secondary)
                 }
             }

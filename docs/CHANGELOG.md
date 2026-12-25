@@ -2,6 +2,20 @@
 
 Each version's section is what the update window shows and what its GitHub release says.
 
+## 1.2.0 (unreleased)
+
+- **7 and 30 days.** History, Power and each app's usage chart now cover 7 and 30 days in hourly summaries, using what Pulse has recorded since you installed it. Click an hour to see which apps were busy in it, and export long ranges as CSV or JSON.
+- **Says when macOS paused it.** When a Mac runs out of memory, macOS can freeze apps, Pulse included, until you resume them. Pulse now tells you when that happened and for how long, in Insights and History, instead of leaving an unexplained gap.
+- **Storage.** A new section shows how much space app caches, developer files and logs use, and can find files over 100 MB in a folder you choose. You pick what to remove; Pulse asks first and only moves things to the Trash.
+- **Mac Status widget** in small and medium, and a **Control Center button** that opens Pulse.
+- **Shortcuts.** Get Mac Status, Get Top App, Quit Top App (asks first), Pause or Resume Monitoring, and Open Oriv Pulse.
+- **Pause monitoring** for an hour, four hours or until you resume, from the menu bar or the Oriv Pulse menu.
+- **Offline mode** in Settings ▸ Privacy blocks every connection, including update checks.
+- **Processes** has an inspector, optional Power and Disk columns, and column choice from the table header. ⌘I shows the inspector and ⇧⌘P switches between apps and processes.
+- **Narrower menu bar option** with CPU above memory, for MacBooks with a notch.
+- **Low storage needs attention.** When less than 12% of your disk is free, Overview, Insights and the menu bar say so. Pulse sends no notification for it.
+- **Fixed:** Overview could say "Everything looks normal" while one of its tiles showed a warning, and critical memory pressure was amber instead of red in the menu bar.
+
 ## 1.1.1 (2026-12-02)
 
 - **Helper processes say what they do.** Processes that macOS and WebKit start for an app, such as `com.apple.WebKit.GPU`, now have a plain description: Web page, Web networking, Web graphics and media, macOS audio helper, or macOS helper.

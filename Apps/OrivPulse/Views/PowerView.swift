@@ -7,8 +7,8 @@ import SwiftUI
 /// the Mac awake, and the battery's condition.
 struct PowerView: View {
     @Environment(PulseModel.self) private var model
-    @State private var range: HistoryView.Range = .day
-    @State private var hasChosenRange = false
+    @State private var range: HistoryRange = .launch ?? .day
+    @State private var hasChosenRange = HistoryRange.launch != nil
     @State private var series: [SystemPoint] = []
     @State private var apps: [AppUsageSummary] = []
     @State private var assertions: [SleepAssertion] = []
@@ -26,7 +26,8 @@ struct PowerView: View {
                 // Its own view with data-only inputs, so the charts only redraw when history changes,
                 // not with every live sample.
                 PowerHistoryCharts(series: series, isMeasured: isMeasured, hasBattery: system.battery != nil,
-                                   domain: loadedAt.addingTimeInterval(-range.seconds)...loadedAt, loaded: loaded)
+                                   domain: loadedAt.addingTimeInterval(-range.seconds)...loadedAt, loaded: loaded,
+                                   averageCaption: range.averageCaption)
                     .equatable()
 
                 HStack(alignment: .top, spacing: PulseSpacing.medium) {
@@ -50,7 +51,7 @@ struct PowerView: View {
                 PulseCard {
                     VStack(alignment: .leading, spacing: PulseSpacing.medium) {
                         SectionHeader("Energy used by apps",
-                                      subtitle: "Estimated by macOS for the last \(range.title.lowercased()). The display and other hardware aren't counted, so apps add up to less than the whole Mac.")
+                                      subtitle: "Estimated by macOS for \(range.phrase). The display and other hardware aren't counted, so apps add up to less than the whole Mac.")
                         EnergyUseList(rows: apps)
                     }
                 }
@@ -67,10 +68,7 @@ struct PowerView: View {
         .navigationSubtitle(isMeasured ? "Measured by the battery's power meter" : "Estimated by macOS")
         .toolbar {
             ToolbarItem {
-                Picker("Range", selection: Binding(get: { range }, set: { range = $0; hasChosenRange = true })) {
-                    ForEach(HistoryView.Range.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                HistoryRangePicker(range: Binding(get: { range }, set: { range = $0; hasChosenRange = true }))
             }
         }
         .task(id: "\(range.rawValue)-\(model.historyRevision)") { await load() }
@@ -81,7 +79,7 @@ struct PowerView: View {
     private func load() async {
         guard let store = model.store else { loaded = true; return }
         if !hasChosenRange, !loaded {
-            let day = (try? await store.systemSeries(HistoryView.Range.day.interval)) ?? []
+            let day = (try? await store.systemSeries(HistoryRange.day.interval)) ?? []
             if day.count < 90 { range = .hour }
         }
         let interval = range.interval
@@ -99,6 +97,7 @@ private struct PowerHistoryCharts: View, @MainActor Equatable {
     let hasBattery: Bool
     let domain: ClosedRange<Date>
     let loaded: Bool
+    let averageCaption: String
     @State private var selection: Date?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -115,7 +114,7 @@ private struct PowerHistoryCharts: View, @MainActor Equatable {
             VStack(alignment: .leading, spacing: PulseSpacing.medium) {
                 SectionHeader(isMeasured ? "Mac power" : "App power",
                               subtitle: isMeasured
-                                  ? "The whole Mac, including the display, measured by the battery's power meter. Average each minute."
+                                  ? "The whole Mac, including the display, measured by the battery's power meter. \(averageCaption)."
                                   : "The total macOS estimates for apps. This Mac has no power meter Pulse can read.")
                 if loaded && points.isEmpty {
                     Text("Power history appears after Pulse has run for a minute.")
@@ -147,11 +146,11 @@ private struct PowerSummary: View {
     let series: [SystemPoint]
     let apps: [AppUsageSummary]
     let isMeasured: Bool
-    let range: HistoryView.Range
+    let range: HistoryRange
 
     var body: some View {
         let now = system.power ?? model.live.last?.energy ?? 0
-        let minutes = series.reduce(0) { $0 + (isMeasured ? $1.powerMinutes : 1) }
+        let minutes = series.reduce(0) { $0 + (isMeasured ? $1.powerMinutes : $1.minutes) }
         let wattHours = isMeasured
             ? series.reduce(0) { $0 + ($1.power ?? 0) * Double($1.powerMinutes) / 60 }
             : apps.reduce(0) { $0 + $1.energyWattHours }
@@ -160,9 +159,9 @@ private struct PowerSummary: View {
                 .help(isMeasured ? "The battery's power meter updates about once a minute." : "macOS's estimate for all apps.")
             if minutes > 0 {
                 item("Average", PulseFormat.power(isMeasured ? wattHours * 60 / Double(minutes)
-                                                             : series.reduce(0) { $0 + $1.appPower } / Double(series.count)))
+                                                             : series.reduce(0) { $0 + $1.appPower * Double($1.minutes) } / Double(minutes)))
                 item("Energy used", PulseFormat.energy(wattHours))
-                    .help("Over the time Pulse recorded in the last \(range.title.lowercased()).")
+                    .help("Over the time Pulse recorded in \(range.phrase).")
             }
             if let battery = system.battery {
                 item("Battery", batteryText(battery))

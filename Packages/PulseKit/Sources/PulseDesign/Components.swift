@@ -372,6 +372,9 @@ public struct TimelineChart: View {
         return (result, gaps)
     }
 
+    /// Ranges over a day need the day in the label, not just the time.
+    private var isLong: Bool { domain.upperBound.timeIntervalSince(domain.lowerBound) > 26 * 3600 }
+
     private var selectedPoint: TimelinePoint? {
         guard let selection else { return nil }
         return points.min { abs($0.date.timeIntervalSince(selection)) < abs($1.date.timeIntervalSince(selection)) }
@@ -402,7 +405,8 @@ public struct TimelineChart: View {
                     .annotation(position: .top, spacing: 0,
                                 overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(point.date, format: .dateTime.hour().minute())
+                            Text(point.date, format: isLong ? .dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()
+                                                        : .dateTime.hour().minute())
                                 .font(PulseType.badge).foregroundStyle(.secondary)
                             Text(format(point.value)).font(PulseType.headline.monospacedDigit())
                             if let peak = point.peak, peak > point.value {
@@ -451,15 +455,18 @@ public struct TimelineChart: View {
 
 // MARK: Empty state
 
-public struct PulseEmptyState: View {
+public struct PulseEmptyState<Actions: View>: View {
     let title: String
     let symbol: String
     let message: String
+    let actions: Actions
 
-    public init(_ title: String, symbol: String, message: String) {
+    public init(_ title: String, symbol: String, message: String,
+                @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.symbol = symbol
         self.message = message
+        self.actions = actions()
     }
 
     public var body: some View {
@@ -467,6 +474,14 @@ public struct PulseEmptyState: View {
             Label(title, systemImage: symbol)
         } description: {
             Text(message)
+        } actions: {
+            actions
         }
+    }
+}
+
+extension PulseEmptyState where Actions == EmptyView {
+    public init(_ title: String, symbol: String, message: String) {
+        self.init(title, symbol: symbol, message: message) { EmptyView() }
     }
 }

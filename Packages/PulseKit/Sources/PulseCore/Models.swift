@@ -254,6 +254,12 @@ public struct DiskStats: Hashable, Sendable {
         self.free = free
         self.total = total
     }
+
+    /// Below this share of free space the disk counts as low, and below `criticalFreeFraction` as critical.
+    public static let lowFreeFraction = 0.12
+    public static let criticalFreeFraction = 0.05
+
+    public var freeFraction: Double { total == 0 ? 1 : Double(free) / Double(total) }
 }
 
 public struct SystemStats: Hashable, Sendable {

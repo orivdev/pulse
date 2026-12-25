@@ -14,8 +14,8 @@ settings:
   base:
     SWIFT_VERSION: '6.0'
     SWIFT_STRICT_CONCURRENCY: complete
-    MARKETING_VERSION: '1.1.1'
-    CURRENT_PROJECT_VERSION: '4'
+    MARKETING_VERSION: '1.2.0'
+    CURRENT_PROJECT_VERSION: '5'
     CODE_SIGN_STYLE: Manual
     # Ad-hoc signing for local builds. scripts/release.sh archives with the Developer ID
     # Application identity and notarizes (see docs/release.md).
@@ -42,7 +42,9 @@ targets:
     - path: Apps/OrivPulse/Resources/AppIcon.icon
       type: file
       buildPhase: resources
+    - path: Apps/Shared
     dependencies:
+    - target: OrivPulseWidgets
     - package: PulseKit
       product: PulseCore
     - package: PulseKit
@@ -80,3 +82,40 @@ targets:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: dev.oriv.pulse.debug
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG
+  # The Mac Status widget and the Control Center button. macOS requires widgets to be sandboxed; it takes its
+  # own whole-Mac reading, so the app needs no shared container and keeps having no entitlements.
+  OrivPulseWidgets:
+    type: app-extension
+    platform: macOS
+    sources:
+    - path: Apps/OrivPulseWidgets
+    - path: Apps/Shared
+    dependencies:
+    - package: PulseKit
+      product: PulseCore
+    - package: PulseKit
+      product: PulseDesign
+    - sdk: WidgetKit.framework
+    - sdk: SwiftUI.framework
+    info:
+      path: Apps/OrivPulseWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Oriv Pulse
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_NAME: OrivPulseWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: dev.oriv.pulse.widgets
+        CODE_SIGN_ENTITLEMENTS: Apps/OrivPulseWidgets/OrivPulseWidgets.entitlements
+        ENABLE_APP_SANDBOX: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: PULSE_WIDGETS
+        SKIP_INSTALL: YES
+      configs:
+        Release:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: dev.oriv.pulse.debug.widgets
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG PULSE_WIDGETS

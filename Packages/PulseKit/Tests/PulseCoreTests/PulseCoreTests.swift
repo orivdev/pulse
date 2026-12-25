@@ -205,6 +205,30 @@ import Testing
         #expect(!rules.isQuiet(at: noon, calendar: calendar))
     }
 
+    @Test func lowStorageNeedsAttentionButSendsNoAlert() {
+        var evaluator = AlertEvaluator()
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func check(free: UInt64) -> [PulseAlert] {
+            evaluator.evaluate(apps: [], pressure: .normal, disk: DiskStats(free: free, total: 100), at: now, rules: AlertRules())
+        }
+        #expect(check(free: 10).isEmpty)
+        #expect(evaluator.attention.map(\.kind) == [.lowStorage(isCritical: false)])
+        #expect(check(free: 4).isEmpty)
+        #expect(evaluator.attention.map(\.kind) == [.lowStorage(isCritical: true)])
+        #expect(check(free: 12).isEmpty)
+        #expect(evaluator.attention.isEmpty)
+    }
+
+    @Test func criticalItemsComeFirst() {
+        var evaluator = AlertEvaluator()
+        var rules = AlertRules()
+        rules.cpuDuration = 0
+        rules.pressureDuration = 0
+        _ = evaluator.evaluate(apps: [app("A", cpu: 200)], pressure: .critical, disk: DiskStats(free: 10, total: 100),
+                               at: .now, rules: rules)
+        #expect(evaluator.attention.map(\.kind) == [.memoryPressure(.critical), .sustainedCPU(appKey: "A"), .lowStorage(isCritical: false)])
+    }
+
     @Test func memoryPressureAlertNamesLargestApps() {
         var evaluator = AlertEvaluator()
         var rules = AlertRules()
@@ -309,7 +333,15 @@ import Testing
 }
 
 @Suite struct EnergyCounterTests {
-    @Test func countsEnergyForBusyWork() throws {
+    /// Virtual Macs, such as GitHub's runners, have no energy counter: it stays at zero there.
+    static var isVirtualMac: Bool {
+        var value: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname("kern.hv_vmm_present", &value, &size, nil, 0) == 0 && value == 1
+    }
+
+    @Test(.disabled(if: isVirtualMac, "Virtual Macs report no energy use"))
+    func countsEnergyForBusyWork() throws {
         // Earlier builds read ri_billed_energy, which stays at zero for ordinary work.
         let before = try #require(ProcessEnumerator.usage(of: getpid()))
         let end = Date().addingTimeInterval(0.3)

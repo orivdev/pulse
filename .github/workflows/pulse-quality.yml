@@ -1,0 +1,37 @@
+name: Pulse quality
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pulse-quality-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Run the tests
+        run: swift test
+        working-directory: Packages/PulseKit
+  app:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Build the app and its widget (Release, ad hoc signed)
+        run: |
+          command -v xcodegen > /dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild -project OrivPulse.xcodeproj -scheme OrivPulse -configuration Release \
+            -destination 'generic/platform=macOS' -derivedDataPath build/mac build
+      - name: The app has no entitlements and the widget only the sandbox
+        run: scripts/check-entitlements.sh "build/mac/Build/Products/Release/Oriv Pulse.app"

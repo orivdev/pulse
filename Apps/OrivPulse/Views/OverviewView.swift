@@ -58,7 +58,7 @@ private struct StatusStrip: View {
                     }
                 }
                 .padding(PulseSpacing.medium)
-                .background(StatusLevel.elevated.color.opacity(0.1),
+                .background(StatusLevel(attention: model.attention).color.opacity(0.1),
                             in: RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous))
             }
         }
@@ -72,14 +72,27 @@ private struct StatusStrip: View {
 
     private func headline(_ system: SystemStats) -> (StatusLevel, String) {
         if model.snapshot.date == .distantPast { return (.normal, "Measuring your Mac…") }
-        if let first = model.attention.first {
-            let level: StatusLevel = if case .memoryPressure(.critical) = first.kind { .critical } else { .elevated }
-            return (level, model.attention.count == 1 ? "One thing needs attention" : "\(model.attention.count) things need attention")
+        if model.isMonitoringPaused { return (.elevated, "Monitoring is paused") }
+        if !model.attention.isEmpty {
+            return (StatusLevel(attention: model.attention), model.attention.count == 1 ? "One thing needs attention" : "\(model.attention.count) things need attention")
         }
         if system.memory.pressure >= .warning { return (StatusLevel(pressure: system.memory.pressure), "Memory is under pressure") }
         if system.thermal >= .serious { return (StatusLevel(thermal: system.thermal), "Your Mac is running hot") }
+        // The tiles below use the same levels, so this line never says all is well above a warning.
+        let cpu = StatusLevel(systemCPU: system.cpu.total)
+        if cpu != .normal { return (cpu, "Your Mac is busy") }
+        if let disk = system.disk, StatusLevel(diskFreeFraction: disk.freeFraction) != .normal {
+            return (StatusLevel(diskFreeFraction: disk.freeFraction), "Storage is low")
+        }
         return (.normal, "Everything looks normal")
     }
+}
+
+extension StatusLevel {
+    init(_ item: AttentionItem) { self = item.isCritical ? .critical : .elevated }
+
+    /// The most serious of the items.
+    init(attention: [AttentionItem]) { self = attention.map { StatusLevel($0) }.max() ?? .normal }
 }
 
 struct AttentionRow: View {
@@ -88,8 +101,8 @@ struct AttentionRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: PulseSpacing.small) {
-            Image(systemName: StatusLevel.elevated.symbol)
-                .foregroundStyle(StatusLevel.elevated.color)
+            Image(systemName: StatusLevel(item).symbol)
+                .foregroundStyle(StatusLevel(item).color)
             VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
                 Text(item.title).font(PulseType.bodyEmphasized)
                 Text(item.detail).font(PulseType.detail).foregroundStyle(.secondary)
@@ -103,6 +116,10 @@ struct AttentionRow: View {
                     Button("Quit…") { model.requestQuit(.app(app)) }
                         .controlSize(.small)
                 }
+            }
+            if case .lowStorage = item.kind {
+                Button("Review Storage") { model.openMainWindow(section: .storage) }
+                    .controlSize(.small)
             }
         }
         .accessibilityElement(children: .combine)

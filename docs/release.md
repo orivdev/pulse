@@ -31,4 +31,5 @@ Pulse shares these with Oriv Browser (see that repo's `docs/releasing.md`):
 - `cd Packages/PulseKit && swift test` passes (the script runs it too).
 - Run the accessibility checklist in `docs/design-system.md`.
 - Measure Pulse's own cost with the window closed (`--background`) and open, over at least two minutes using `ps -o time=` deltas (not `sample`, which inflates CPU). Targets: 0.3% CPU or less in the background with menu bar numbers, about 1.2% on Overview and 2% or less on Apps and Processes. Compare with the table in `README.md`.
+- `scripts/check-entitlements.sh <app>` passes on the Release build: the app has no entitlements, and the widget only the App Sandbox. The release script checks the app itself, not the widget.
 - `docs/privacy.md` is still accurate: update checks are still the only connection.
