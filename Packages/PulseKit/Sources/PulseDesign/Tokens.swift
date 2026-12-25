@@ -206,6 +206,7 @@ public enum StatusLevel: Int, Comparable, Sendable {
 
     /// Fraction of space free.
     public init(diskFreeFraction: Double) {
-        self = diskFreeFraction < 0.05 ? .critical : (diskFreeFraction < 0.12 ? .elevated : .normal)
+        self = diskFreeFraction < DiskStats.criticalFreeFraction ? .critical
+            : (diskFreeFraction < DiskStats.lowFreeFraction ? .elevated : .normal)
     }
 }

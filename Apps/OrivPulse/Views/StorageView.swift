@@ -17,7 +17,11 @@ struct StorageView: View {
                 if let disk = model.snapshot.system.disk { DiskCard(disk: disk) }
                 if storage.lastScan == nil, !storage.isScanning, storage.items.isEmpty {
                     PulseEmptyState("See What's Using Space", symbol: "internaldrive",
-                                    message: "Pulse measures caches, developer files and logs in your home folder. It reads sizes only, and removes nothing until you choose.")
+                                    message: "Pulse measures caches, developer files and logs in your home folder. It reads sizes only, and removes nothing until you choose.") {
+                        Button("Scan Caches and Developer Files") { storage.scan() }
+                            .buttonStyle(.borderedProminent)
+                        Button("Find Large Files…") { choosingFolder = true }
+                    }
                         .frame(height: 260)
                 }
                 ForEach(StorageItem.Category.allCases, id: \.self) { category in
@@ -40,14 +44,18 @@ struct StorageView: View {
         .toolbar {
             ToolbarItem {
                 Button("Find Large Files…", systemImage: "doc.badge.ellipsis") { choosingFolder = true }
+                    .labelStyle(.titleAndIcon)
                     .help("Choose a folder and list its files over 100 MB")
                     .disabled(storage.isScanning)
             }
             ToolbarItem {
                 if storage.isScanning {
-                    Button("Stop", systemImage: "stop.fill") { storage.cancel() }.help("Stop scanning")
+                    Button("Stop", systemImage: "stop.fill") { storage.cancel() }
+                        .labelStyle(.titleAndIcon)
+                        .help("Stop scanning")
                 } else {
                     Button("Scan", systemImage: "arrow.clockwise") { storage.scan() }
+                        .labelStyle(.titleAndIcon)
                         .help("Measure caches, developer files and logs")
                 }
             }

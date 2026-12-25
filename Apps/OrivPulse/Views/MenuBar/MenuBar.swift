@@ -46,7 +46,7 @@ struct MenuBarPanel: View {
             if let item = model.attention.first {
                 AttentionRow(item: item)
                     .padding(PulseSpacing.small)
-                    .background(StatusLevel.elevated.color.opacity(0.1),
+                    .background(StatusLevel(item).color.opacity(0.1),
                                 in: RoundedRectangle(cornerRadius: PulseRadius.tile, style: .continuous))
             }
             VStack(alignment: .leading, spacing: PulseSpacing.xs) {
@@ -82,7 +82,7 @@ struct MenuBarPanel: View {
             if model.isMonitoringPaused {
                 Label("Paused", systemImage: "pause.circle").font(PulseType.caption).foregroundStyle(.secondary)
             } else if let first = model.attention.first {
-                StatusBadge(.elevated, text: first.kind == .memoryPressure(.critical) ? "Memory critical" : "Needs attention")
+                StatusBadge(StatusLevel(first), text: badgeText(first))
             } else if system.memory.pressure != .normal {
                 StatusBadge(StatusLevel(pressure: system.memory.pressure), text: "Memory \(system.memory.pressure.label.lowercased())")
             } else {
@@ -91,6 +91,14 @@ struct MenuBarPanel: View {
                     .foregroundStyle(.secondary)
                     .symbolRenderingMode(.hierarchical)
             }
+        }
+    }
+
+    private func badgeText(_ item: AttentionItem) -> String {
+        switch item.kind {
+        case .memoryPressure(.critical): "Memory critical"
+        case .lowStorage: item.title
+        default: "Needs attention"
         }
     }
 

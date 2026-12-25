@@ -387,13 +387,14 @@ final class PulseModel {
         guard !snapshot.isBaseline else { return }
 
         let alerts = evaluator.evaluate(apps: snapshot.apps, pressure: snapshot.system.memory.pressure,
-                                        at: snapshot.date, rules: settings.alertRules)
+                                        disk: snapshot.system.disk, at: snapshot.date, rules: settings.alertRules)
         if attention != evaluator.attention { attention = evaluator.attention }
         for alert in alerts {
             NotificationManager.deliver(alert)
             let kind: String = switch alert.item.kind {
             case .sustainedCPU: "cpu"
             case .memoryPressure: "memory"
+            case .lowStorage: "storage"
             }
             try? await store?.addEvent(kind: kind, appKey: alert.appKey, title: alert.item.title, message: alert.item.detail)
         }

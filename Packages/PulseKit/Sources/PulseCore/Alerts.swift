@@ -34,12 +34,23 @@ public struct AttentionItem: Identifiable, Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
         case sustainedCPU(appKey: String)
         case memoryPressure(MemoryPressure)
+        /// Shown in Pulse only; it never sends a notification.
+        case lowStorage(isCritical: Bool)
     }
 
     public var id: String {
         switch kind {
         case let .sustainedCPU(key): "cpu:" + key
         case .memoryPressure: "pressure"
+        case .lowStorage: "storage"
+        }
+    }
+
+    public var isCritical: Bool {
+        switch kind {
+        case .sustainedCPU: false
+        case let .memoryPressure(pressure): pressure == .critical
+        case let .lowStorage(isCritical): isCritical
         }
     }
 
@@ -62,12 +73,14 @@ public struct PulseAlert: Identifiable, Sendable, Hashable {
 public struct AlertEvaluator: Sendable {
     private var cpuSince: [String: Date] = [:]
     private var pressureSince: Date?
+    private var storageSince: Date?
     private var lastFired: [String: Date] = [:]
+    /// Critical items first.
     public private(set) var attention: [AttentionItem] = []
 
     public init() {}
 
-    public mutating func evaluate(apps: [AppSample], pressure: MemoryPressure, at date: Date,
+    public mutating func evaluate(apps: [AppSample], pressure: MemoryPressure, disk: DiskStats? = nil, at date: Date,
                                   rules: AlertRules, calendar: Calendar = .current) -> [PulseAlert] {
         var items: [AttentionItem] = []
         var hot: [String: Date] = [:]
@@ -101,6 +114,20 @@ public struct AlertEvaluator: Sendable {
             pressureSince = nil
         }
 
+        if let disk, disk.freeFraction < DiskStats.lowFreeFraction {
+            let since = storageSince ?? date
+            storageSince = since
+            let isCritical = disk.freeFraction < DiskStats.criticalFreeFraction
+            items.append(AttentionItem(
+                kind: .lowStorage(isCritical: isCritical),
+                title: isCritical ? "Storage is almost full" : "Storage is low",
+                detail: "\(PulseFormat.bytes(disk.free)) free of \(PulseFormat.bytes(disk.total))",
+                since: since))
+        } else {
+            storageSince = nil
+        }
+
+        items = items.filter(\.isCritical) + items.filter { !$0.isCritical }
         attention = items
         guard rules.isEnabled, !rules.isQuiet(at: date, calendar: calendar) else { return [] }
 
@@ -114,6 +141,8 @@ public struct AlertEvaluator: Sendable {
             case .memoryPressure:
                 appKey = nil
                 if !rules.memoryPressureAlerts { continue }
+            case .lowStorage:
+                continue
             }
             if let last = lastFired[item.id], date.timeIntervalSince(last) < rules.cooldown { continue }
             lastFired[item.id] = date
