@@ -10,6 +10,15 @@ public enum PulseFormat {
         bytes(UInt64(max(value, 0)))
     }
 
+    /// Disk space, rounded for reading: "8.4 GB", "142 GB", "1.2 TB".
+    public static func space(_ value: UInt64) -> String {
+        for (unit, name) in [(1_099_511_627_776.0, "TB"), (bytesPerGigabyte, "GB")] where Double(value) >= unit {
+            let amount = Double(value) / unit
+            return amount.formatted(.number.precision(.fractionLength(amount < 100 ? 0...1 : 0...0))) + " " + name
+        }
+        return bytes(value)
+    }
+
     /// "0%", "3.4%", "12%", "250%".
     public static func percent(_ value: Double) -> String {
         if value <= 0 { return "0%" }

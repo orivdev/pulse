@@ -16,7 +16,7 @@ struct RootView: View {
                 Section("This Mac") {
                     ForEach(SidebarItem.allCases) { item in
                         Label(item.title, systemImage: item.symbol)
-                            .badge(item == .insights && !model.attention.isEmpty ? model.attention.count : 0)
+                            .badge(item == .insights ? model.noticeCount : 0)
                             .tag(item)
                     }
                 }
@@ -34,6 +34,7 @@ struct RootView: View {
             }
         }
         .frame(minWidth: 900, minHeight: 600)
+        .isNarrower(than: PulseLayout.inspectorBreakpoint, $model.isWindowNarrow)
         .background { WindowVisibilityReader { model.setVisible($0, surface: "main") } }
         .quitConfirmation()
         .overlay(alignment: .bottom) { ToastView() }
@@ -153,6 +154,62 @@ private struct QuitConfirmation: ViewModifier {
 
 extension View {
     func quitConfirmation() -> some View { modifier(QuitConfirmation()) }
+}
+
+// MARK: Shared inspector pieces
+
+/// The number tiles at the top of every inspector.
+struct InspectorStat: View {
+    let kind: MetricKind?
+    let title: String
+    let value: String
+    var subtitle: String?
+
+    init(_ kind: MetricKind?, _ title: String, _ value: String, subtitle: String? = nil) {
+        self.kind = kind
+        self.title = title
+        self.value = value
+        self.subtitle = subtitle
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
+            HStack(spacing: PulseSpacing.xs) {
+                if let kind { Circle().fill(kind.color).frame(width: 6, height: 6) }
+                Text(title).font(PulseType.sectionLabel).foregroundStyle(.secondary)
+            }
+            Text(value).font(PulseType.metricMedium).lineLimit(1).minimumScaleFactor(0.8)
+            if let subtitle { Text(subtitle).font(PulseType.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(PulseSpacing.small + 2)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: PulseRadius.tile, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The toolbar button for an inspector that needs a selection.
+struct InspectorButton: View {
+    @Environment(PulseModel.self) private var model
+    let hasSelection: Bool
+
+    var body: some View {
+        let isShown = hasSelection && model.showActivityInspector
+        Button("Inspector", systemImage: "sidebar.trailing") { model.showActivityInspector.toggle() }
+            .keyboardShortcut("i", modifiers: .command)
+            .disabled(!hasSelection)
+            .help(!hasSelection ? "Select a row to see its details" : isShown ? "Hide Inspector (⌘I)" : "Show Inspector (⌘I)")
+    }
+}
+
+extension PulseModel {
+    /// Whether an inspector is on screen: wanted, and with something to show.
+    func inspectorPresented(hasSelection: Bool) -> Binding<Bool> {
+        Binding { hasSelection && self.showActivityInspector } set: { isShown in
+            // SwiftUI also writes `false` when the selection goes away; that isn't the person closing it.
+            if hasSelection { self.showActivityInspector = isShown }
+        }
+    }
 }
 
 // MARK: Shared row pieces

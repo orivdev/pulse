@@ -93,7 +93,7 @@ public struct AlertEvaluator: Sendable {
                 items.append(AttentionItem(
                     kind: .sustainedCPU(appKey: app.key),
                     title: "\(app.name) is using a lot of CPU",
-                    detail: "\(PulseFormat.percent(app.cpuPercent)) for \(minutes) min",
+                    detail: Self.cpuDetail(app.cpuPercent, minutes: minutes),
                     since: since))
             }
         }
@@ -103,11 +103,12 @@ public struct AlertEvaluator: Sendable {
             let since = pressureSince ?? date
             pressureSince = since
             if date.timeIntervalSince(since) >= rules.pressureDuration {
-                let top = apps.sorted { $0.memoryBytes > $1.memoryBytes }.prefix(3).map(\.name)
+                let top = apps.filter(\.isControllable).max { $0.memoryBytes < $1.memoryBytes }
                 items.append(AttentionItem(
                     kind: .memoryPressure(pressure),
                     title: pressure == .critical ? "Memory pressure is critical" : "Memory pressure is elevated",
-                    detail: top.isEmpty ? "macOS is running low on memory" : "Largest: " + top.joined(separator: ", "),
+                    detail: top.map { "Quitting \($0.name) would free the most: up to \(PulseFormat.bytes($0.memoryBytes))." }
+                        ?? "macOS is running low on memory.",
                     since: since))
             }
         } else {
@@ -121,7 +122,7 @@ public struct AlertEvaluator: Sendable {
             items.append(AttentionItem(
                 kind: .lowStorage(isCritical: isCritical),
                 title: isCritical ? "Storage is almost full" : "Storage is low",
-                detail: "\(PulseFormat.bytes(disk.free)) free of \(PulseFormat.bytes(disk.total))",
+                detail: "\(PulseFormat.space(disk.free)) free of \(PulseFormat.space(disk.total)). Caches and developer files are the easiest to clear.",
                 since: since))
         } else {
             storageSince = nil
@@ -149,5 +150,12 @@ public struct AlertEvaluator: Sendable {
             alerts.append(PulseAlert(item: item, date: date, appKey: appKey))
         }
         return alerts
+    }
+
+    /// "95% for 6 min." or, when an app keeps several cores busy, "248% for 8 min, like 2.5 of this Mac's 10 cores."
+    static func cpuDetail(_ percent: Double, minutes: Int, cores: Int = ProcessInfo.processInfo.activeProcessorCount) -> String {
+        let use = "\(PulseFormat.percent(percent)) for \(minutes) min"
+        guard percent >= 150 else { return use + "." }
+        return use + ", like \((percent / 100).formatted(.number.precision(.fractionLength(0...1)))) of this Mac's \(cores) cores."
     }
 }

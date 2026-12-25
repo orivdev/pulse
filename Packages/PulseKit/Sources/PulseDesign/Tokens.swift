@@ -46,6 +46,8 @@ public enum PulseLayout {
     public static let compactBreakpoint: CGFloat = 780
     /// Detail width below which four-up metric tiles switch to 2×2 to avoid a 3+1 orphan row.
     public static let tileGridBreakpoint: CGFloat = 860
+    /// Window width below which inspectors stay closed until asked for, so tables keep their columns.
+    public static let inspectorBreakpoint: CGFloat = 1020
 }
 
 /// Oriv Browser's timings, shared through OrivKit since Pulse 1.1.
@@ -115,7 +117,7 @@ public enum MetricKind: String, CaseIterable, Sendable {
         switch self {
         case .cpu: "CPU"
         case .memory: "Memory"
-        case .disk: "Disk"
+        case .disk: "Storage"
         case .network: "Network"
         case .energy: "Power"
         }

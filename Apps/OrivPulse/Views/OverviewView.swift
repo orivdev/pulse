@@ -5,86 +5,110 @@ import SwiftUI
 /// Answers "Is my Mac OK?" at a glance, then shows what's driving the load right now.
 struct OverviewView: View {
     @Environment(PulseModel.self) private var model
+    @State private var usesTwoTileColumns = false
+    @State private var stacksCards = false
 
     var body: some View {
         let snapshot = model.snapshot
+        let cards = stacksCards ? AnyLayout(VStackLayout(spacing: PulseSpacing.medium))
+                                : AnyLayout(HStackLayout(alignment: .top, spacing: PulseSpacing.medium))
         ScrollView {
-            VStack(alignment: .leading, spacing: PulseSpacing.xl) {
+            VStack(alignment: .leading, spacing: PulseSpacing.large) {
                 StatusStrip()
-                VitalTiles()
-                HStack(alignment: .top, spacing: PulseSpacing.medium) {
-                    TopAppsCard()
-                        .frame(maxWidth: .infinity)
-                        .layoutPriority(1)
-                    ThisMacCard()
-                        .frame(minWidth: 300, maxWidth: 380)
+                Group {
+                    VitalTiles(columns: usesTwoTileColumns ? 2 : 4)
+                    cards {
+                        TopAppsCard()
+                            .frame(maxWidth: .infinity)
+                            .layoutPriority(1)
+                        ThisMacCard()
+                            .frame(minWidth: 300, maxWidth: stacksCards ? .infinity : 380)
+                    }
+                    // Both cards take the taller one's height.
+                    .fixedSize(horizontal: false, vertical: true)
                 }
+                // Old readings, not live ones.
+                .opacity(model.isMonitoringPaused ? 0.7 : 1)
             }
             .padding(PulseSpacing.xl)
             .frame(maxWidth: PulseLayout.contentMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .isNarrower(than: PulseLayout.tileGridBreakpoint, $usesTwoTileColumns)
+        .isNarrower(than: PulseLayout.compactBreakpoint, $stacksCards)
         .navigationTitle("Overview")
-        .navigationSubtitle(snapshot.date == .distantPast ? "Measuring…" : "Updated \(snapshot.date.formatted(date: .omitted, time: .standard))")
+        .navigationSubtitle(subtitle(snapshot.date))
+    }
+
+    private func subtitle(_ date: Date) -> String {
+        if date == .distantPast { return "Measuring…" }
+        let time = date.formatted(date: .omitted, time: .standard)
+        return model.isMonitoringPaused ? "Paused · last updated \(time)" : "Updated \(time)"
     }
 }
 
 // MARK: Status
 
-/// One calm line when all is well; attention items appear inline, with their action, only when needed.
+/// One calm line when all is well; notices appear below it, with their cause and action, only when needed.
 private struct StatusStrip: View {
     @Environment(PulseModel.self) private var model
 
     var body: some View {
-        let system = model.snapshot.system
-        let (level, title) = headline(system)
+        let headline = headline(model.snapshot.system)
         VStack(alignment: .leading, spacing: PulseSpacing.medium) {
             HStack(spacing: PulseSpacing.medium) {
-                Image(systemName: level.symbol)
+                Image(systemName: headline.symbol)
                     .font(.system(size: 26))
                     .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(level.color)
+                    .foregroundStyle(headline.color)
                 VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
-                    Text(title).font(PulseType.windowTitle)
-                    Text(facts(system)).font(PulseType.detail).foregroundStyle(.secondary).monospacedDigit()
+                    Text(headline.title).font(PulseType.windowTitle)
+                    Text(facts(model.snapshot.system)).font(PulseType.detail).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
             .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
 
-            if !model.attention.isEmpty {
+            if model.isMonitoringPaused || model.noticeCount > 0 {
                 VStack(spacing: PulseSpacing.small) {
-                    ForEach(model.attention) { item in
-                        AttentionRow(item: item)
-                    }
+                    if model.isMonitoringPaused { MonitoringPausedNotice() }
+                    ForEach(model.attention) { AttentionNotice(item: $0) }
+                    SystemPauseNotice()
                 }
-                .padding(PulseSpacing.medium)
-                .background(StatusLevel(attention: model.attention).color.opacity(0.1),
-                            in: RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous))
             }
         }
     }
 
     private func facts(_ system: SystemStats) -> String {
         if model.snapshot.date == .distantPast { return "The first reading takes a few seconds." }
+        if model.isMonitoringPaused {
+            return "Showing the last readings, from \(model.snapshot.date.formatted(date: .omitted, time: .shortened))"
+        }
         let apps = model.snapshot.apps.reduce(0) { $0 + ($1.kind == .app ? 1 : 0) }
-        return "Up \(PulseFormat.duration(system.uptime)) · \(apps) apps open · \(system.processCount) processes"
+        return "Up \(PulseFormat.duration(system.uptime)) · \(apps) apps open · \(system.processCount.formatted()) processes"
     }
 
-    private func headline(_ system: SystemStats) -> (StatusLevel, String) {
-        if model.snapshot.date == .distantPast { return (.normal, "Measuring your Mac…") }
-        if model.isMonitoringPaused { return (.elevated, "Monitoring is paused") }
-        if !model.attention.isEmpty {
-            return (StatusLevel(attention: model.attention), model.attention.count == 1 ? "One thing needs attention" : "\(model.attention.count) things need attention")
+    /// Follows the notices and the tiles, so it never says all is well above a warning.
+    private func headline(_ system: SystemStats) -> (symbol: String, color: Color, title: String) {
+        func line(_ level: StatusLevel, _ title: String) -> (symbol: String, color: Color, title: String) {
+            (level.symbol, level.color, title)
         }
-        if system.memory.pressure >= .warning { return (StatusLevel(pressure: system.memory.pressure), "Memory is under pressure") }
-        if system.thermal >= .serious { return (StatusLevel(thermal: system.thermal), "Your Mac is running hot") }
-        // The tiles below use the same levels, so this line never says all is well above a warning.
+        if model.snapshot.date == .distantPast { return ("gauge.with.needle", PulseColor.brand, "Measuring your Mac…") }
+        if model.isMonitoringPaused { return ("pause.circle.fill", PulseColor.brand, "Monitoring is paused") }
+        if model.noticeCount > 0 {
+            return line(max(.elevated, StatusLevel(attention: model.attention)),
+                        model.noticeCount == 1 ? "One thing needs attention" : "\(model.noticeCount) things need attention")
+        }
+        // Short-lived conditions, before they last long enough for a notice.
+        let pressure = StatusLevel(pressure: system.memory.pressure)
+        if pressure != .normal { return line(pressure, "Memory is under pressure") }
+        let thermal = StatusLevel(thermal: system.thermal)
+        if thermal != .normal { return line(thermal, "Your Mac is running hot") }
         let cpu = StatusLevel(systemCPU: system.cpu.total)
-        if cpu != .normal { return (cpu, "Your Mac is busy") }
-        if let disk = system.disk, StatusLevel(diskFreeFraction: disk.freeFraction) != .normal {
-            return (StatusLevel(diskFreeFraction: disk.freeFraction), "Storage is low")
-        }
-        return (.normal, "Everything looks normal")
+        if cpu != .normal { return line(cpu, "Your Mac is busy") }
+        let storage = system.disk.map { StatusLevel(diskFreeFraction: $0.freeFraction) } ?? .normal
+        if storage != .normal { return line(storage, "Storage is low") }
+        return line(.normal, "Everything looks normal")
     }
 }
 
@@ -95,34 +119,61 @@ extension StatusLevel {
     init(attention: [AttentionItem]) { self = attention.map { StatusLevel($0) }.max() ?? .normal }
 }
 
-struct AttentionRow: View {
+/// Something that needs attention: what, why, and the button that helps.
+struct AttentionNotice: View {
     @Environment(PulseModel.self) private var model
     let item: AttentionItem
 
     var body: some View {
-        HStack(alignment: .top, spacing: PulseSpacing.small) {
-            Image(systemName: StatusLevel(item).symbol)
-                .foregroundStyle(StatusLevel(item).color)
-            VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
-                Text(item.title).font(PulseType.bodyEmphasized)
-                Text(item.detail).font(PulseType.detail).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: PulseSpacing.small)
-            if case let .sustainedCPU(key) = item.kind, let app = model.app(forKey: key) {
-                Button("Show") { model.showApp(key) }
-                    .controlSize(.small)
-                if app.isControllable {
-                    Button("Quit…") { model.requestQuit(.app(app)) }
-                        .controlSize(.small)
+        NoticeBanner(tone: item.isCritical ? .critical : .elevated, title: item.title, detail: item.detail) {
+            Group {
+                switch item.kind {
+                case let .sustainedCPU(key):
+                    if let app = model.app(forKey: key) {
+                        Button("Show") { model.showApp(key) }
+                        if app.isControllable { Button("Quit…") { model.requestQuit(.app(app)) } }
+                    }
+                case .memoryPressure:
+                    Button("Review Memory") { model.reviewMemory() }
+                case .lowStorage:
+                    Button("Review Storage") { model.openMainWindow(section: .storage) }
                 }
             }
-            if case .lowStorage = item.kind {
-                Button("Review Storage") { model.openMainWindow(section: .storage) }
-                    .controlSize(.small)
+            .controlSize(.small)
+        }
+    }
+}
+
+/// The person paused monitoring: calm, not a warning.
+private struct MonitoringPausedNotice: View {
+    @Environment(PulseModel.self) private var model
+
+    var body: some View {
+        NoticeBanner(tone: .calm, title: title, detail: "Nothing is measured or recorded until then. History shows it as a gap.") {
+            Button("Resume") { model.resumeMonitoring() }.buttonStyle(.borderedProminent).controlSize(.small)
+        }
+    }
+
+    private var title: String {
+        guard let until = model.monitoringPausedUntil, until != .distantFuture else { return "Paused until you resume" }
+        return "Paused until \(until.formatted(date: .omitted, time: .shortened))"
+    }
+}
+
+/// macOS stopped Pulse for a while; shown until dismissed.
+struct SystemPauseNotice: View {
+    @Environment(PulseModel.self) private var model
+
+    var body: some View {
+        if let pause = model.systemPause {
+            NoticeBanner(tone: .elevated, title: PauseText.title, detail: PauseText.message(pause) + " " + PauseText.advice) {
+                Group {
+                    Button("View in History") { model.section = .history }
+                    Button("Dismiss") { model.systemPause = nil }
+                }
+                .controlSize(.small)
             }
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -130,37 +181,40 @@ struct AttentionRow: View {
 
 private struct VitalTiles: View {
     @Environment(PulseModel.self) private var model
+    let columns: Int
 
     var body: some View {
         let system = model.snapshot.system
         let live = model.live
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: PulseLayout.tileMinWidth), spacing: PulseSpacing.medium)],
+        // Until the first reading there is nothing to show, and a zero would look like a measurement.
+        let isReady = model.snapshot.date != .distantPast
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PulseSpacing.medium), count: columns),
                   spacing: PulseSpacing.medium) {
             let cpuSeries = live.map(\.cpu)
-            MetricTile(kind: .cpu, value: PulseFormat.percent(system.cpu.total),
-                       detail: "User \(PulseFormat.percent(system.cpu.user)) · System \(PulseFormat.percent(system.cpu.system))",
-                       status: StatusLevel(systemCPU: system.cpu.total),
+            MetricTile(kind: .cpu, value: isReady ? PulseFormat.percent(system.cpu.total) : "—",
+                       detail: isReady ? "User \(PulseFormat.percent(system.cpu.user)) · System \(PulseFormat.percent(system.cpu.system))" : "Measuring…",
+                       status: isReady ? StatusLevel(systemCPU: system.cpu.total) : nil,
                        series: cpuSeries, seriesMaximum: Sparkline.scale(for: cpuSeries, floor: 30, ceiling: 100))
 
-            MetricTile(kind: .memory, value: PulseFormat.bytes(system.memory.used),
-                       detail: "of \(PulseFormat.bytes(system.memory.total)) · Swap \(PulseFormat.bytes(system.memory.swapUsed))",
-                       status: StatusLevel(pressure: system.memory.pressure)) {
+            MetricTile(kind: .memory, value: isReady ? PulseFormat.bytes(system.memory.used) : "—",
+                       detail: isReady ? "of \(PulseFormat.bytes(system.memory.total)) · Swap \(PulseFormat.bytes(system.memory.swapUsed))" : "Measuring…",
+                       status: isReady ? StatusLevel(pressure: system.memory.pressure) : nil) {
                 MemoryCompositionBar(memory: system.memory, height: 10)
             }
 
             // The whole Mac when the battery's power meter is available, otherwise macOS's app estimates.
             let energySeries = system.power != nil ? live.compactMap(\.power) : live.map(\.energy)
-            MetricTile(kind: .energy, value: PulseFormat.power(system.power ?? live.last?.energy ?? 0), detail: energyDetail(system)) {
+            MetricTile(kind: .energy, value: isReady ? PulseFormat.power(system.power ?? live.last?.energy ?? 0) : "—",
+                       detail: isReady ? energyDetail(system) : "Measuring…") {
                 Sparkline(values: energySeries, color: MetricKind.energy.color,
                           maximum: Sparkline.scale(for: energySeries, floor: 1, ceiling: .infinity))
             }
 
             if let disk = system.disk {
-                let used = disk.total == 0 ? 0 : 1 - Double(disk.free) / Double(disk.total)
-                MetricTile(kind: .disk, value: "\(PulseFormat.bytes(disk.free)) free",
-                           detail: "of \(PulseFormat.bytes(disk.total))",
-                           status: StatusLevel(diskFreeFraction: 1 - used)) {
-                    UsageBar(fraction: used, color: MetricKind.disk.color, height: 10)
+                MetricTile(kind: .disk, value: "\(PulseFormat.space(disk.free)) free",
+                           detail: "of \(PulseFormat.space(disk.total))",
+                           status: StatusLevel(diskFreeFraction: disk.freeFraction), statusText: "Low space") {
+                    UsageBar(fraction: 1 - disk.freeFraction, color: MetricKind.disk.color, height: 10)
                 }
             }
         }
@@ -168,12 +222,12 @@ private struct VitalTiles: View {
 
     private func energyDetail(_ system: SystemStats) -> String {
         let source = system.power != nil ? "Whole Mac" : "Apps"
-        guard let battery = system.battery else { return "\(source) · Thermal \(system.thermal.label.lowercased())" }
+        guard let battery = system.battery else { return "\(source) · Temperature \(system.thermal.label.lowercased())" }
         let level = "\(Int((battery.level * 100).rounded()))%"
-        if battery.isCharging { return "\(source) · Battery \(level), charging" }
-        if battery.isOnACPower { return "\(source) · Battery \(level), plugged in" }
-        if let minutes = battery.minutesRemaining { return "\(source) · Battery \(level), \(PulseFormat.duration(TimeInterval(minutes * 60))) left" }
-        return "\(source) · Battery \(level)"
+        if battery.isCharging { return "\(source) · \(level) charging" }
+        if battery.isOnACPower { return "\(source) · \(level) plugged in" }
+        if let minutes = battery.minutesRemaining { return "\(source) · \(level) · \(PulseFormat.duration(TimeInterval(minutes * 60)))" }
+        return "\(source) · \(level) on battery"
     }
 }
 
@@ -219,7 +273,7 @@ private struct TopAppsCard: View {
     var body: some View {
         PulseCard {
             VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                SectionHeader("Top apps") {
+                SectionHeader("Top apps", subtitle: "Open apps and services. Click one to inspect it.") {
                     Picker("Rank by", selection: $metric) {
                         ForEach(RankMetric.allCases) { Text($0.title).tag($0) }
                     }
@@ -234,6 +288,7 @@ private struct TopAppsCard: View {
                 }
                 .buttonStyle(.link)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
     }
 }
@@ -266,6 +321,8 @@ private struct AppRankingRow: View {
     let metric: RankMetric
     let fraction: Double
 
+    private var showsQuit: Bool { hovering && app.isControllable }
+
     var body: some View {
         HStack(spacing: PulseSpacing.small) {
             AppIconView(bundlePath: app.bundlePath, kind: app.kind)
@@ -280,20 +337,21 @@ private struct AppRankingRow: View {
             Text(metric.format(app))
                 .font(PulseType.metricInline)
                 .frame(width: 64, alignment: .trailing)
+            // Quit takes the second number's place while pointing at the row, so nothing moves and the
+            // numbers line up with the edge of the card.
             Text(metric == .memory ? PulseFormat.percent(app.cpuPercent) : PulseFormat.bytes(app.memoryBytes))
                 .font(PulseType.metricInline)
                 .foregroundStyle(.secondary)
                 .frame(width: 64, alignment: .trailing)
-            Button {
-                model.requestQuit(.app(app))
-            } label: {
-                Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical)
-            }
-            .buttonStyle(.borderless)
-            .help(app.isControllable ? "Quit \(app.name)…" : (app.restriction.explanation ?? ""))
-            .disabled(!app.isControllable)
-            .opacity(hovering && app.isControllable ? 1 : 0)
-            .accessibilityHidden(true)
+                .opacity(showsQuit ? 0 : 1)
+                .overlay(alignment: .trailing) {
+                    if showsQuit {
+                        Button("Quit…") { model.requestQuit(.app(app)) }
+                            .controlSize(.small)
+                            .help("Quit \(app.name)")
+                            .accessibilityHidden(true)
+                    }
+                }
         }
         .padding(.vertical, PulseSpacing.xs)
         .padding(.horizontal, PulseSpacing.xs)
@@ -353,15 +411,16 @@ private struct ThisMacCard: View {
                     fact("Memory pressure", system.memory.pressure.label, level: StatusLevel(pressure: system.memory.pressure))
                     fact("Network", "↓ \(PulseFormat.rate(system.networkInRate))   ↑ \(PulseFormat.rate(system.networkOutRate))")
                     if let battery = system.battery {
-                        fact("Battery", "\(Int((battery.level * 100).rounded()))%" + (battery.isCharging ? " · Charging" : battery.isOnACPower ? " · On power" : ""))
+                        fact("Battery", "\(Int((battery.level * 100).rounded()))%" + (battery.isCharging ? " · Charging" : battery.isOnACPower ? " · Plugged in" : " · On battery"))
                     }
                     fact("Uptime", PulseFormat.duration(system.uptime))
-                    fact("Processes", "\(system.processCount) · \(system.threadCount) threads")
+                    fact("Processes", "\(system.processCount.formatted()) · \(system.threadCount.formatted()) threads")
                 }
                 Divider()
                 Text("CPU cores").font(PulseType.sectionLabel).foregroundStyle(.secondary)
                 CoreClusterView(cpu: system.cpu)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
     }
 
@@ -372,7 +431,7 @@ private struct ThisMacCard: View {
             if let level, level != .normal {
                 Image(systemName: level.symbol).foregroundStyle(level.color).font(PulseType.caption)
             }
-            Text(value).monospacedDigit().lineLimit(1)
+            Text(model.snapshot.date == .distantPast ? "—" : value).monospacedDigit().lineLimit(1)
         }
         .font(PulseType.detail)
         .accessibilityElement(children: .combine)

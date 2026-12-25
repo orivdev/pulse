@@ -219,6 +219,18 @@ import Testing
         #expect(evaluator.attention.isEmpty)
     }
 
+    @Test func explainsCPUInCores() {
+        #expect(AlertEvaluator.cpuDetail(95, minutes: 6, cores: 10) == "95% for 6 min.")
+        #expect(AlertEvaluator.cpuDetail(248, minutes: 8, cores: 10) == "248% for 8 min, like 2.5 of this Mac's 10 cores.")
+    }
+
+    @Test func roundsDiskSpace() {
+        let gigabyte: UInt64 = 1_073_741_824
+        #expect(PulseFormat.space(142 * gigabyte + gigabyte / 3) == "142 GB")
+        #expect(PulseFormat.space(42 * gigabyte + gigabyte * 2 / 5) == "42.4 GB")
+        #expect(PulseFormat.space(1536 * gigabyte) == "1.5 TB")
+    }
+
     @Test func criticalItemsComeFirst() {
         var evaluator = AlertEvaluator()
         var rules = AlertRules()

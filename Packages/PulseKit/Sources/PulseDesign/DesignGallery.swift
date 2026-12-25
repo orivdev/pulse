@@ -110,7 +110,7 @@ public struct DesignGallery: View {
                 PulseCard {
                     TimelineChart(points: samplePoints, kind: .cpu,
                                   domain: Date().addingTimeInterval(-3600)...Date(), yMaximum: 100,
-                                  yAxisValues: [0, 50, 100], showsGapLegend: true,
+                                  yAxisValues: [0, 50, 100],
                                   selection: $selection) { PulseFormat.percent($0) }
                         .frame(height: 160)
                 }

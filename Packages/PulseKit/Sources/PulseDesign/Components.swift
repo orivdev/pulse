@@ -52,6 +52,16 @@ extension View {
     }
 }
 
+// MARK: Layout
+
+extension View {
+    /// Sets `isNarrow` when this view's width crosses `width`. Only the crossing updates state, so
+    /// resizing a window doesn't redraw its content for every point.
+    public func isNarrower(than width: CGFloat, _ isNarrow: Binding<Bool>) -> some View {
+        onGeometryChange(for: Bool.self) { $0.size.width < width } action: { isNarrow.wrappedValue = $0 }
+    }
+}
+
 // MARK: Text
 
 public struct SectionHeader<Trailing: View>: View {
@@ -129,7 +139,7 @@ public struct StatusBadge: View {
 
 /// Inline tinted banner for attention items, deliberate monitoring pauses, and macOS-initiated pauses.
 public struct NoticeBanner<Actions: View>: View {
-    public enum Tone: Sendable {
+    public enum Tone: Sendable, Hashable {
         case calm, elevated, critical
 
         var color: Color {
@@ -381,14 +391,16 @@ public struct MetricTile<Footer: View>: View {
     let value: String
     let detail: String
     let status: StatusLevel?
+    let statusText: String?
     let footer: Footer
 
     public init(kind: MetricKind, value: String, detail: String, status: StatusLevel? = nil,
-                @ViewBuilder footer: () -> Footer) {
+                statusText: String? = nil, @ViewBuilder footer: () -> Footer) {
         self.kind = kind
         self.value = value
         self.detail = detail
         self.status = status
+        self.statusText = statusText
         self.footer = footer()
     }
 
@@ -401,7 +413,7 @@ public struct MetricTile<Footer: View>: View {
                         .font(PulseType.detail.weight(.semibold))
                     Text(kind.title).font(PulseType.sectionLabel).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    if let status, status != .normal { StatusBadge(status) }
+                    if let status, status != .normal { StatusBadge(status, text: statusText) }
                 }
                 MetricValue(value)
                 Text(detail)
@@ -417,7 +429,7 @@ public struct MetricTile<Footer: View>: View {
         .help(kind.explanation)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind.title)
-        .accessibilityValue("\(value). \(detail)\(status.map { ". Status \($0.label)" } ?? "")")
+        .accessibilityValue("\(value). \(detail)\(status.map { ". Status \(statusText ?? $0.label)" } ?? "")")
         .accessibilityHint(kind.explanation)
     }
 }
@@ -456,7 +468,6 @@ public struct TimelineChart: View {
     let domain: ClosedRange<Date>
     let yMaximum: Double
     let yAxisValues: [Double]?
-    let showsGapLegend: Bool
     let format: (Double) -> String
     @Binding var selection: Date?
     private let segmented: [(index: Int, point: TimelinePoint)]
@@ -464,13 +475,12 @@ public struct TimelineChart: View {
     private let points: [TimelinePoint]
 
     public init(points: [TimelinePoint], kind: MetricKind, domain: ClosedRange<Date>, yMaximum: Double? = nil,
-                yAxisValues: [Double]? = nil, showsGapLegend: Bool = false,
+                yAxisValues: [Double]? = nil,
                 selection: Binding<Date?> = .constant(nil), format: @escaping (Double) -> String) {
         self.points = points
         self.kind = kind
         self.domain = domain
         self.yAxisValues = yAxisValues
-        self.showsGapLegend = showsGapLegend
         self.format = format
         self.yMaximum = max(yMaximum ?? (points.map(\.value).max() ?? 1) * 1.15, 0.0001)
         _selection = selection
@@ -586,24 +596,23 @@ public struct TimelineChart: View {
             }
         }
         .chartXSelection(value: $selection)
-        .overlay(alignment: .topTrailing) {
-            if showsGapLegend && !gaps.isEmpty {
-                HStack(spacing: PulseSpacing.xs) {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(.quaternary.opacity(0.6))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                .strokeBorder(.separator, lineWidth: PulseOutline.hairline)
-                        }
-                        .frame(width: 9, height: 9)
-                    Text("Asleep or paused").font(PulseType.caption).foregroundStyle(.tertiary)
-                }
-                .padding(.top, 2)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-            }
-        }
         .accessibilityLabel("\(kind.title) over time")
+    }
+}
+
+/// Explains the shaded stretches of a `TimelineChart`. Sits in the chart's header, clear of the data.
+public struct GapLegend: View {
+    public init() {}
+
+    public var body: some View {
+        HStack(spacing: PulseSpacing.xs) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(.quaternary)
+                .strokeBorder(.separator, lineWidth: PulseOutline.hairline)
+                .frame(width: 9, height: 9)
+            Text("Not recorded").font(PulseType.caption).foregroundStyle(.secondary)
+        }
+        .help("Your Mac was asleep, or Pulse wasn't running or was paused.")
     }
 }
 

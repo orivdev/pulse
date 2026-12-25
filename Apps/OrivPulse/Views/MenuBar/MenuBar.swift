@@ -44,10 +44,7 @@ struct MenuBarPanel: View {
             if model.isMonitoringPaused { pausedNotice }
             vitals(system)
             if let item = model.attention.first {
-                AttentionRow(item: item)
-                    .padding(PulseSpacing.small)
-                    .background(StatusLevel(item).color.opacity(0.1),
-                                in: RoundedRectangle(cornerRadius: PulseRadius.tile, style: .continuous))
+                AttentionNotice(item: item)
             }
             VStack(alignment: .leading, spacing: PulseSpacing.xs) {
                 HStack {

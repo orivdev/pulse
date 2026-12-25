@@ -126,8 +126,18 @@ final class PulseModel {
     var processSearch = ""
     /// Selected app in Activity ▸ Apps; kept here so it survives switching sections.
     var selectedAppKey: String?
-    /// The inspector beside Activity's tables (⌘I), shared by Apps and Processes.
-    var showActivityInspector = true
+    /// Activity ▸ Apps sort order; kept here so a notice can open the list sorted by memory.
+    var appSortOrder = [KeyPathComparator(\AppSample.cpuPercent, order: .reverse)]
+    /// The inspector beside Activity's tables (⌘I), shared by Apps and Processes. It only appears while
+    /// something is selected. Small windows remember their own choice, closed at first, so clicking a row
+    /// doesn't squeeze the table.
+    var showActivityInspector: Bool {
+        get { isWindowNarrow ? showsInspectorWhenNarrow : showsInspectorWhenWide }
+        set { if isWindowNarrow { showsInspectorWhenNarrow = newValue } else { showsInspectorWhenWide = newValue } }
+    }
+    private var showsInspectorWhenWide = true
+    private var showsInspectorWhenNarrow = false
+    var isWindowNarrow = false
     /// True while a floating action bar sits at the bottom of the window, so toasts appear above it.
     var hasFloatingBar = false
     var quitTarget: QuitTarget?
@@ -136,6 +146,8 @@ final class PulseModel {
     var isMonitoringPaused: Bool { monitoringPausedUntil != nil }
     /// The latest stretch in which macOS didn't let Pulse run, until it's dismissed.
     var systemPause: DateInterval?
+    /// How many notices Overview shows; also the badge on Insights.
+    var noticeCount: Int { attention.count + (systemPause == nil ? 0 : 1) }
 
     @ObservationIgnored let store: PulseStore?
     /// Set by any SwiftUI view that can open windows (the menu bar label, the main window).
@@ -557,6 +569,15 @@ final class PulseModel {
         activityMode = .apps
         selectedAppKey = key
         if let app = app(forKey: key), !appFilter.includes(app.kind) { appFilter = .all }
+        showActivityInspector = true
+        openMainWindow(section: .activity)
+    }
+
+    /// Opens Activity ▸ Apps with the largest apps first, background ones included.
+    func reviewMemory() {
+        activityMode = .apps
+        appFilter = .all
+        appSortOrder = [KeyPathComparator(\AppSample.memoryBytes, order: .reverse)]
         openMainWindow(section: .activity)
     }
 
@@ -614,4 +635,6 @@ enum PauseText {
         return "Nothing was recorded from \(interval.start.formatted(format)) to \(interval.end.formatted(format)) "
             + "(\(PulseFormat.duration(interval.duration))). macOS usually does this to apps when the Mac runs out of memory."
     }
+
+    static let advice = "Other apps may still be paused: press ⌥⌘Esc to see and resume them."
 }
