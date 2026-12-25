@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings — Oriv Pulse 1.3 Mock</title>
+<style>
+
+:root {
+  --bg-window: #FFFFFF;
+  --bg-canvas: #FFFFFF;
+  --bg-sidebar: rgba(244, 244, 247, 0.94);
+  --bg-card: #F5F5F7;
+  --bg-card-inner: #ECECF0;
+  --bg-inspector: #F8F8FA;
+  --bg-control: rgba(0, 0, 0, 0.055);
+  --bg-control-active: #FFFFFF;
+  --bg-row-hover: rgba(0, 0, 0, 0.042);
+  --bg-row-alt: rgba(0, 0, 0, 0.024);
+  --bg-row-selected: rgba(46, 106, 109, 0.13);
+  --bg-glass: rgba(250, 250, 252, 0.84);
+  --bg-popover: rgba(248, 248, 250, 0.92);
+  --badge-bg: rgba(0, 0, 0, 0.07);
+  --track: rgba(0, 0, 0, 0.09);
+  --gap-shade: rgba(0, 0, 0, 0.06);
+  --sep: rgba(0, 0, 0, 0.085);
+  --sep-strong: rgba(0, 0, 0, 0.14);
+  --text-primary: #1D1D1F;
+  --text-secondary: #5E5E63;
+  --text-tertiary: #8A8A8F;
+
+  /* Refined 1.3 WCAG AA/AAA Palette */
+  --brand: #2E6A6D;
+  --brand-fill: #2E6A6D;
+  --brand-on-fill: #FFFFFF;
+  --brand-soft: rgba(46, 106, 109, 0.12);
+  --cpu: #0A6CD6;
+  --memory: #7A3FC8;
+  --mem-wired: #3F3394;
+  --mem-compressed: #9B6CD4;
+  --mem-cached: rgba(60, 60, 67, 0.28);
+  --disk: #9E4D00;
+  --network: #00727A;
+  --energy: #B8327A;
+  --normal: #157432;
+  --normal-soft: rgba(21, 116, 50, 0.12);
+  --elevated: #8C5500;
+  --elevated-soft: rgba(140, 85, 0, 0.12);
+  --critical: #B72020;
+  --critical-soft: rgba(183, 32, 32, 0.12);
+
+  --shadow-control: 0 0.5px 1px rgba(0,0,0,0.08), 0 0 0 0.5px rgba(0,0,0,0.06);
+  --shadow-glass: 0 8px 24px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.08);
+  --shadow-sidebar: 0 0 0 0.5px rgba(0,0,0,0.08), 0 2px 10px rgba(0,0,0,0.04);
+}
+
+[data-theme="dark"] {
+  --bg-window: #1E1E20;
+  --bg-canvas: #1E1E20;
+  --bg-sidebar: rgba(38, 38, 41, 0.94);
+  --bg-card: #28282B;
+  --bg-card-inner: #323236;
+  --bg-inspector: #232326;
+  --bg-control: rgba(255, 255, 255, 0.08);
+  --bg-control-active: rgba(255, 255, 255, 0.16);
+  --bg-row-hover: rgba(255, 255, 255, 0.055);
+  --bg-row-alt: rgba(255, 255, 255, 0.03);
+  --bg-row-selected: rgba(124, 196, 192, 0.18);
+  --bg-glass: rgba(44, 44, 48, 0.84);
+  --bg-popover: rgba(38, 38, 42, 0.94);
+  --badge-bg: rgba(255, 255, 255, 0.10);
+  --track: rgba(255, 255, 255, 0.11);
+  --gap-shade: rgba(255, 255, 255, 0.065);
+  --sep: rgba(255, 255, 255, 0.09);
+  --sep-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #F5F5F7;
+  --text-secondary: #A1A1A6;
+  --text-tertiary: #737378;
+
+  --brand: #7CC4C0;
+  --brand-fill: #2E6A6D;
+  --brand-on-fill: #FFFFFF;
+  --brand-soft: rgba(124, 196, 192, 0.16);
+  --cpu: #4BA3FF;
+  --memory: #B58CFF;
+  --mem-wired: #8E80F5;
+  --mem-compressed: #DFCBFF;
+  --mem-cached: rgba(235, 235, 245, 0.28);
+  --disk: #FFA54A;
+  --network: #4FD1D9;
+  --energy: #FF7EB9;
+  --normal: #4CD964;
+  --normal-soft: rgba(76, 217, 100, 0.14);
+  --elevated: #FFC53D;
+  --elevated-soft: rgba(255, 197, 61, 0.14);
+  --critical: #FF7878;
+  --critical-soft: rgba(255, 120, 120, 0.14);
+
+  --shadow-control: 0 0.5px 1px rgba(0,0,0,0.3), 0 0 0 0.5px rgba(255,255,255,0.08);
+  --shadow-glass: 0 12px 32px rgba(0,0,0,0.45), 0 0 0 0.5px rgba(255,255,255,0.14);
+  --shadow-sidebar: 0 0 0 0.5px rgba(255,255,255,0.09), 0 4px 16px rgba(0,0,0,0.28);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  font-size: 13px; line-height: 1.38;
+  color: var(--text-primary);
+  background: var(--bg-window);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+.mono { font-variant-numeric: tabular-nums; }
+.t-window-title { font-size: 17px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; }
+.t-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.28; }
+.t-headline { font-size: 13px; font-weight: 600; line-height: 1.3; }
+.t-body { font-size: 13px; font-weight: 400; line-height: 1.38; }
+.t-detail { font-size: 12px; font-weight: 400; line-height: 1.35; }
+.t-caption { font-size: 11px; font-weight: 400; line-height: 1.35; }
+.t-section { font-size: 11px; font-weight: 600; line-height: 1.3; color: var(--text-secondary); }
+.t-badge { font-size: 10px; font-weight: 500; line-height: 1.2; }
+.t-metric-lg { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.t-metric-md { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.t-metric-inline { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.c-sec { color: var(--text-secondary); }
+.c-ter { color: var(--text-tertiary); }
+.c-brand { color: var(--brand); }
+.c-cpu { color: var(--cpu); }
+.c-mem { color: var(--memory); }
+.c-disk { color: var(--disk); }
+.c-energy { color: var(--energy); }
+.c-normal { color: var(--normal); }
+.c-elevated { color: var(--elevated); }
+.c-critical { color: var(--critical); }
+
+/* macOS 26 Tahoe Window Shell */
+.app-shell {
+  display: flex;
+  width: 100%; height: 100%;
+  background: var(--bg-window);
+  overflow: hidden;
+}
+
+.sidebar-wrap {
+  width: 220px; flex-shrink: 0;
+  padding: 8px 0 8px 8px;
+  display: flex; flex-direction: column;
+}
+.compact .sidebar-wrap { width: 192px; }
+
+.sidebar {
+  flex: 1;
+  background: var(--bg-sidebar);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sidebar);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+.sidebar-top {
+  height: 44px; padding: 0 12px 0 14px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+
+.traffic-lights { display: flex; gap: 8px; align-items: center; }
+.tl { width: 12px; height: 12px; border-radius: 50%; }
+.tl-r { background: #FF5F57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+.tl-y { background: #FEBC2E; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+.tl-g { background: #28C840; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+
+.icon-btn-ghost {
+  width: 26px; height: 26px; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-secondary);
+}
+
+.sidebar-nav { padding: 4px 10px 8px; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.sidebar-section-hdr {
+  font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+  padding: 8px 10px 4px; letter-spacing: 0.01em;
+}
+.nav-item {
+  height: 30px; padding: 0 10px; border-radius: 8px;
+  display: flex; align-items: center; gap: 9px;
+  font-size: 13px; font-weight: 450; color: var(--text-primary);
+}
+.nav-item .nav-ic { color: var(--text-secondary); }
+.nav-item.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 550;
+}
+.nav-item.active .nav-ic { color: var(--brand); }
+.nav-badge {
+  margin-left: auto;
+  min-width: 18px; height: 17px; padding: 0 5px;
+  border-radius: 999px;
+  background: var(--elevated-soft);
+  color: var(--elevated);
+  font-size: 10px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.nav-badge.crit { background: var(--critical-soft); color: var(--critical); }
+
+.sidebar-footer {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--sep);
+  display: flex; align-items: center; gap: 7px;
+  font-size: 11px; color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.compact .sidebar-footer { padding: 10px 10px 12px; font-size: 10.5px; gap: 6px; }
+.sidebar-footer .brand-glyph { width: 15px; height: 13px; color: var(--brand); flex-shrink: 0; }
+.sidebar-footer.paused { color: var(--brand); font-weight: 500; }
+
+/* Main column */
+.main-col {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column;
+  position: relative;
+}
+
+.toolbar {
+  height: 52px; flex-shrink: 0;
+  padding: 0 20px;
+  display: flex; align-items: center; gap: 12px;
+  border-bottom: 1px solid var(--sep);
+}
+.toolbar-titles { display: flex; flex-direction: column; min-width: 0; }
+.toolbar-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+.toolbar-sub { font-size: 11px; color: var(--text-secondary); line-height: 1.25; font-variant-numeric: tabular-nums; }
+.toolbar-spacer { flex: 1; }
+.toolbar-group { display: flex; align-items: center; gap: 8px; }
+
+/* Tahoe pill controls */
+.seg {
+  display: inline-flex; align-items: center;
+  padding: 2px; border-radius: 999px;
+  background: var(--bg-control);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+}
+.seg-item {
+  height: 24px; padding: 0 11px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 500; color: var(--text-secondary);
+  white-space: nowrap;
+}
+.seg-item.active {
+  background: var(--bg-control-active);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-control);
+}
+.seg-sm .seg-item { height: 21px; padding: 0 9px; font-size: 11px; }
+
+.pill-btn {
+  height: 28px; padding: 0 11px; border-radius: 999px;
+  background: var(--bg-control);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 500; color: var(--text-primary);
+  white-space: nowrap;
+}
+.pill-btn.icon-only { width: 28px; padding: 0; justify-content: center; }
+.pill-btn.active { background: var(--brand-soft); color: var(--brand); }
+
+.search-pill {
+  height: 28px; width: 204px; padding: 0 10px; border-radius: 999px;
+  background: var(--bg-control);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-tertiary);
+  white-space: nowrap; overflow: hidden;
+}
+.search-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compact .search-pill { width: 148px; }
+
+.btn {
+  height: 26px; padding: 0 11px; border-radius: 7px;
+  background: var(--bg-control);
+  box-shadow: var(--shadow-control);
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 12px; font-weight: 500; color: var(--text-primary);
+  white-space: nowrap;
+}
+.btn-sm { height: 22px; padding: 0 9px; font-size: 11px; border-radius: 6px; }
+.btn-lg { height: 34px; padding: 0 20px; font-size: 13px; font-weight: 550; border-radius: 9px; }
+.btn-primary {
+  background: var(--brand-fill); color: var(--brand-on-fill);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+}
+.btn-danger {
+  background: var(--critical); color: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+}
+.btn-link {
+  background: transparent; box-shadow: none; padding: 0; height: auto;
+  color: var(--brand); font-weight: 500; font-size: 12px;
+}
+.btn-icon { width: 26px; padding: 0; }
+.btn-disabled { opacity: 0.42; }
+
+/* Workspace body + optional inspector */
+.body-split {
+  flex: 1; min-height: 0;
+  display: flex; position: relative;
+}
+.scroll-area {
+  flex: 1; min-width: 0;
+  padding: 20px 24px 24px;
+  display: flex; flex-direction: column; gap: 16px;
+  overflow: hidden;
+}
+.compact .scroll-area { padding: 16px 18px 18px; gap: 14px; }
+
+/* Cards */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.card-tight { padding: 12px 14px; gap: 10px; }
+
+.card-hdr {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+}
+.card-hdr-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+/* Badges */
+.status-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2.5px 7px; border-radius: 999px;
+  font-size: 10px; font-weight: 600; white-space: nowrap;
+}
+.status-badge.normal { background: var(--normal-soft); color: var(--normal); }
+.status-badge.elevated { background: var(--elevated-soft); color: var(--elevated); }
+.status-badge.critical { background: var(--critical-soft); color: var(--critical); }
+
+/* Bars */
+.usage-bar {
+  height: 5px; border-radius: 999px;
+  background: var(--track);
+  overflow: hidden; flex-shrink: 0;
+}
+.usage-bar-fill { height: 100%; border-radius: 999px; }
+
+.seg-bar {
+  height: 10px; border-radius: 5px;
+  background: var(--track);
+  display: flex; gap: 1.5px; overflow: hidden;
+}
+.seg-bar > div { height: 100%; }
+
+/* Summary KPI Strip (Power & History) */
+.kpi-strip {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+}
+.kpi-strip-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.compact .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.compact .kpi-strip-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.compact .kpi-strip-5 .kpi-box { padding: 8px 10px; }
+.compact .kpi-strip-5 .kpi-val { font-size: 15px; }
+.kpi-box {
+  background: var(--bg-card);
+  border: 1px solid var(--sep);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex; flex-direction: column; gap: 3px;
+  min-width: 0;
+}
+.kpi-box.clickable { border-color: rgba(46,106,109,0.28); }
+[data-theme="dark"] .kpi-box.clickable { border-color: rgba(124,196,192,0.28); }
+.kpi-val {
+  font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.kpi-sub { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Ranked App Row (flush right, zero dead margin!) */
+.rank-list { display: flex; flex-direction: column; gap: 2px; }
+.rank-row {
+  height: 30px; padding: 0 8px; margin: 0 -8px;
+  border-radius: 8px;
+  display: flex; align-items: center; gap: 8px;
+}
+.rank-row.hovered { background: var(--bg-row-hover); }
+.rank-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rank-count { font-size: 10px; color: var(--text-tertiary); font-weight: 500; flex-shrink: 0; }
+.rank-spacer { flex: 1; min-width: 8px; }
+.rank-bar { width: 56px; }
+.rank-v1 { width: 58px; text-align: right; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.rank-v2 { width: 64px; text-align: right; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* Tables */
+.table-wrap {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+.tbl-head {
+  height: 28px; padding: 0 16px;
+  border-bottom: 1px solid var(--sep);
+  display: flex; align-items: center; gap: 10px;
+  font-size: 11px; font-weight: 600; color: var(--text-secondary);
+}
+.tbl-body { flex: 1; overflow: hidden; padding: 4px 8px; display: flex; flex-direction: column; gap: 1px; }
+.tbl-row {
+  height: 29px; padding: 0 8px; border-radius: 6px;
+  display: flex; align-items: center; gap: 10px;
+  font-size: 12.5px;
+}
+.tbl-row:nth-child(even) { background: var(--bg-row-alt); }
+.tbl-row.selected { background: var(--bg-row-selected); }
+.tbl-cell { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tbl-num { text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* Inspector */
+.inspector {
+  width: 336px; flex-shrink: 0;
+  background: var(--bg-inspector);
+  border-left: 1px solid var(--sep);
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 14px;
+  overflow: hidden;
+}
+.stat-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat-tile {
+  background: var(--bg-card);
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+  padding: 10px 11px;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.stat-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+
+/* Floating Liquid Glass bar */
+.glass-bar {
+  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+  background: var(--bg-glass);
+  backdrop-filter: blur(20px) saturate(1.8);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  border: 1px solid var(--sep-strong);
+  box-shadow: var(--shadow-glass);
+  border-radius: 999px;
+  padding: 7px 14px;
+  display: inline-flex; align-items: center; gap: 10px;
+  z-index: 10;
+}
+.glass-div { width: 1px; height: 15px; background: var(--sep-strong); }
+
+/* Empty state */
+.empty-box {
+  flex: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 8px; padding: 28px 24px;
+}
+.empty-ic { color: var(--text-tertiary); margin-bottom: 4px; }
+.empty-msg { max-width: 360px; font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+.empty-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+/* Notices / Banners */
+.notice-banner {
+  border-radius: 12px; padding: 11px 14px;
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid transparent;
+}
+.notice-elevated { background: var(--elevated-soft); border-color: rgba(140,85,0,0.18); }
+.notice-critical { background: var(--critical-soft); border-color: rgba(183,32,32,0.22); }
+.notice-calm { background: var(--brand-soft); border-color: rgba(46,106,109,0.20); }
+[data-theme="dark"] .notice-elevated { border-color: rgba(255,197,61,0.22); }
+[data-theme="dark"] .notice-critical { border-color: rgba(255,120,120,0.25); }
+[data-theme="dark"] .notice-calm { border-color: rgba(124,196,192,0.22); }
+
+/* Divider */
+.divider { height: 1px; background: var(--sep); flex-shrink: 0; }
+.muted-live { opacity: 0.68; }
+
+
+    .set-win {
+      width: 100%; height: 100%;
+      background: var(--bg-window);
+      display: flex; flex-direction: column;
+    }
+    .set-top {
+      padding: 12px 16px 10px;
+      border-bottom: 1px solid var(--sep);
+      display: flex; flex-direction: column; gap: 10px;
+      background: var(--bg-sidebar);
+    }
+    .set-bar { display: flex; align-items: center; justify-content: space-between; }
+    .set-tabs { display: flex; justify-content: center; gap: 6px; }
+    .set-tab {
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      padding: 5px 14px; border-radius: 8px;
+      font-size: 11px; font-weight: 500; color: var(--text-secondary);
+    }
+    .set-tab.active { background: var(--bg-control-active); color: var(--brand); box-shadow: var(--shadow-control); }
+    .set-body { flex: 1; padding: 18px 24px 20px; display: flex; flex-direction: column; gap: 14px; overflow: hidden; }
+    .grp-title { font-size: 12px; font-weight: 600; color: var(--text-primary); margin-bottom: -8px; padding-left: 2px; }
+    .grp {
+      background: var(--bg-card); border: 1px solid var(--sep); border-radius: 12px;
+      overflow: hidden; flex-shrink: 0;
+    }
+    .grp-row {
+      min-height: 38px; padding: 8px 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      border-bottom: 1px solid var(--sep);
+    }
+    .grp-row:last-child { border-bottom: none; }
+    .grp-foot { font-size: 11px; color: var(--text-secondary); line-height: 1.4; padding: 0 4px; margin-top: -8px; }
+    .toggle {
+      width: 34px; height: 19px; border-radius: 999px; background: var(--track);
+      padding: 2px; display: inline-flex; align-items: center; flex-shrink: 0;
+    }
+    .toggle.on { background: var(--brand-fill); justify-content: flex-end; }
+    .toggle-knob { width: 15px; height: 15px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,0.22); }
+    .radio-row { display: flex; align-items: center; gap: 9px; padding: 6px 0; font-size: 13px; }
+    .radio { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid var(--sep-strong); display: inline-flex; align-items: center; justify-content: center; }
+    .radio.on { border-color: var(--brand-fill); background: var(--brand-fill); }
+    .radio.on::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #fff; }
+    .mb-preview-bar {
+      margin: 0 auto; width: 380px; height: 32px; padding: 0 14px;
+      border-radius: 8px; background: var(--bg-card); border: 1px solid var(--sep);
+      display: flex; align-items: center; justify-content: flex-end; gap: 14px;
+      font-size: 12.5px; font-variant-numeric: tabular-nums;
+    }
+    .mb-preview-hl {
+      padding: 2px 7px; border-radius: 5px; background: var(--brand-soft);
+      display: inline-flex; align-items: center; gap: 5px; font-weight: 500;
+    }
+    
+</style>
+</head>
+<body data-theme="light">
+<div id="root" style="width:100%;height:100%;"></div>
+<script>
+const VIEWS = {"general": "<div class=\"set-win\"><div class=\"set-top\">\n          <div class=\"set-bar\">\n            <div class=\"traffic-lights\"><span class=\"tl tl-r\"></span><span class=\"tl tl-y\"></span><span class=\"tl tl-g\"></span></div>\n            <span class=\"t-headline\">Settings</span>\n            <span style=\"width:52px;\"></span>\n          </div>\n          <div class=\"set-tabs\"><div class=\"set-tab active\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><circle cx=\"12\" cy=\"12\" r=\"3.2\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><path d=\"M12 4v2.2M12 17.8V20M4 12h2.2M17.8 12H20M6.3 6.3l1.6 1.6M16.1 16.1l1.6 1.6M17.7 6.3l-1.6 1.6M7.9 16.1l-1.6 1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/></svg><span>General</span></div><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"3.5\" y=\"5.5\" width=\"17\" height=\"13\" rx=\"2.5\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M4 9.2h16\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg><span>Menu Bar</span></div><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M12 4.5a5 5 0 0 0-5 5v3.5l-1.5 2h13L17 13V9.5a5 5 0 0 0-5-5z\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M10 17.5a2 2 0 0 0 4 0\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/></svg><span>Alerts</span></div><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M9 11V5.5a1.2 1.2 0 1 1 2.4 0V10M11.4 10V4.5a1.2 1.2 0 1 1 2.4 0V10M13.8 10V5.8a1.2 1.2 0 1 1 2.4 0V11M16.2 11V8.2a1.2 1.2 0 1 1 2.4 0V14a6 6 0 0 1-6 6h-1.2a5.5 5.5 0 0 1-4.8-2.8L5 13.5a1.2 1.2 0 0 1 2-1.3L9 14\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg><span>Privacy</span></div></div>\n        </div><div class=\"set-body\">\n      <div class=\"grp\">\n        <div class=\"grp-row\"><span>Open Oriv Pulse at login</span><span class=\"toggle on\"><span class=\"toggle-knob\"></span></span></div>\n        <div class=\"grp-row\"><span>Show the window when Oriv Pulse opens</span><span class=\"toggle on\"><span class=\"toggle-knob\"></span></span></div>\n        <div class=\"grp-row\"><span>Hide the Dock icon when the window is closed</span><span class=\"toggle on\"><span class=\"toggle-knob\"></span></span></div>\n      </div>\n      <div class=\"grp-foot\">Pulse keeps monitoring from the menu bar after you close its window. History only covers the time Pulse is running.</div>\n      <div class=\"grp-title\">Sampling</div>\n      <div class=\"grp\">\n        <div class=\"grp-row\"><span>Measure every</span><span class=\"pill-btn\" style=\"height:24px;\">5 seconds <svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M8.5 9.2L12 5.8l3.5 3.4M8.5 14.8L12 18.2l3.5-3.4\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg></span></div>\n      </div>\n      <div class=\"grp-foot\">More frequent sampling makes live numbers more responsive and costs slightly more energy. While no Pulse window is open, apps are measured every 15 seconds; history averages are just as accurate.</div>\n      <div class=\"grp-title\">Updates</div>\n      <div class=\"grp\">\n        <div class=\"grp-row\"><span>Check for updates automatically</span><span class=\"toggle on\"><span class=\"toggle-knob\"></span></span></div>\n        <div class=\"grp-row\"><span>Version</span><span class=\"c-sec mono\">1.3.0 (12)</span></div>\n        <div class=\"grp-row\"><span class=\"btn\">Check for Updates\u2026</span><span class=\"btn\">Acknowledgements\u2026</span></div>\n      </div>\n    </div></div>", "menubar": "<div class=\"set-win\"><div class=\"set-top\">\n          <div class=\"set-bar\">\n            <div class=\"traffic-lights\"><span class=\"tl tl-r\"></span><span class=\"tl tl-y\"></span><span class=\"tl tl-g\"></span></div>\n            <span class=\"t-headline\">Settings</span>\n            <span style=\"width:52px;\"></span>\n          </div>\n          <div class=\"set-tabs\"><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><circle cx=\"12\" cy=\"12\" r=\"3.2\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><path d=\"M12 4v2.2M12 17.8V20M4 12h2.2M17.8 12H20M6.3 6.3l1.6 1.6M16.1 16.1l1.6 1.6M17.7 6.3l-1.6 1.6M7.9 16.1l-1.6 1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/></svg><span>General</span></div><div class=\"set-tab active\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"3.5\" y=\"5.5\" width=\"17\" height=\"13\" rx=\"2.5\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M4 9.2h16\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg><span>Menu Bar</span></div><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M12 4.5a5 5 0 0 0-5 5v3.5l-1.5 2h13L17 13V9.5a5 5 0 0 0-5-5z\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M10 17.5a2 2 0 0 0 4 0\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/></svg><span>Alerts</span></div><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M9 11V5.5a1.2 1.2 0 1 1 2.4 0V10M11.4 10V4.5a1.2 1.2 0 1 1 2.4 0V10M13.8 10V5.8a1.2 1.2 0 1 1 2.4 0V11M16.2 11V8.2a1.2 1.2 0 1 1 2.4 0V14a6 6 0 0 1-6 6h-1.2a5.5 5.5 0 0 1-4.8-2.8L5 13.5a1.2 1.2 0 0 1 2-1.3L9 14\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg><span>Privacy</span></div></div>\n        </div><div class=\"set-body\">\n      <div class=\"mb-preview-bar\">\n        <svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M4.5 9.5a11 11 0 0 1 15 0M7.5 12.8a7 7 0 0 1 9 0M10.5 16a2.8 2.8 0 0 1 3 0\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" fill=\"none\"/><circle cx=\"12\" cy=\"18.3\" r=\"1\" fill=\"currentColor\"/></svg>\n        <svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"3\" y=\"7.5\" width=\"16\" height=\"9\" rx=\"2\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/><rect x=\"5\" y=\"9.5\" width=\"10\" height=\"5\" rx=\"0.8\" fill=\"currentColor\"/><path d=\"M20.5 10.5v3\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/></svg>\n        <span class=\"mb-preview-hl\"><span style=\"width:15px;height:13px;display:inline-flex;\"><svg width=\"100%\" height=\"100%\" viewBox=\"0 0 720 640\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"80\" stroke-linecap=\"butt\" stroke-linejoin=\"round\" style=\"display:block;\"><path d=\"M 255 320 H 201 C 127 320 81 351 81 399 C 81 450 126 482 193 482 C 262 482 286 449 318 393 L 402 247 C 434 191 458 158 527 158 C 594 158 639 190 639 241 C 639 289 593 320 519 320 H 465\"/></svg></span><span>24% &nbsp;68%</span></span>\n        <span>Fri 2:42 PM</span>\n      </div>\n      <div class=\"grp\" style=\"padding:10px 14px;\">\n        <div class=\"t-headline\" style=\"margin-bottom:6px;\">Show in the menu bar</div>\n        <div class=\"radio-row\"><span class=\"radio on\"></span><span>CPU and memory</span></div>\n        <div class=\"radio-row\"><span class=\"radio\"></span><span>CPU and memory, stacked (narrower)</span></div>\n        <div class=\"radio-row\"><span class=\"radio\"></span><span>CPU only</span></div>\n        <div class=\"radio-row\"><span class=\"radio\"></span><span>Memory only</span></div>\n        <div class=\"radio-row\"><span class=\"radio\"></span><span>CPU graph</span></div>\n        <div class=\"radio-row\"><span class=\"radio\"></span><span>Icon only</span></div>\n      </div>\n      <div class=\"grp-foot\">Numbers update every few seconds. Icon only uses the least energy, because the menu bar never needs redrawing.</div>\n    </div></div>", "alerts": "<div class=\"set-win\"><div class=\"set-top\">\n          <div class=\"set-bar\">\n            <div class=\"traffic-lights\"><span class=\"tl tl-r\"></span><span class=\"tl tl-y\"></span><span class=\"tl tl-g\"></span></div>\n            <span class=\"t-headline\">Settings</span>\n            <span style=\"width:52px;\"></span>\n          </div>\n          <div class=\"set-tabs\"><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><circle cx=\"12\" cy=\"12\" r=\"3.2\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><path d=\"M12 4v2.2M12 17.8V20M4 12h2.2M17.8 12H20M6.3 6.3l1.6 1.6M16.1 16.1l1.6 1.6M17.7 6.3l-1.6 1.6M7.9 16.1l-1.6 1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/></svg><span>General</span></div><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"3.5\" y=\"5.5\" width=\"17\" height=\"13\" rx=\"2.5\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M4 9.2h16\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg><span>Menu Bar</span></div><div class=\"set-tab active\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M12 4.5a5 5 0 0 0-5 5v3.5l-1.5 2h13L17 13V9.5a5 5 0 0 0-5-5z\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M10 17.5a2 2 0 0 0 4 0\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/></svg><span>Alerts</span></div><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M9 11V5.5a1.2 1.2 0 1 1 2.4 0V10M11.4 10V4.5a1.2 1.2 0 1 1 2.4 0V10M13.8 10V5.8a1.2 1.2 0 1 1 2.4 0V11M16.2 11V8.2a1.2 1.2 0 1 1 2.4 0V14a6 6 0 0 1-6 6h-1.2a5.5 5.5 0 0 1-4.8-2.8L5 13.5a1.2 1.2 0 0 1 2-1.3L9 14\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg><span>Privacy</span></div></div>\n        </div><div class=\"set-body\">\n      <div class=\"grp\">\n        <div class=\"grp-row\"><span>Send alerts</span><span class=\"toggle on\"><span class=\"toggle-knob\"></span></span></div>\n      </div>\n      <div class=\"grp-title\">High CPU</div>\n      <div class=\"grp\">\n        <div class=\"grp-row\"><span>Alert when an app uses more than</span><span class=\"pill-btn mono\" style=\"height:24px;\">90% <svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M8.5 9.2L12 5.8l3.5 3.4M8.5 14.8L12 18.2l3.5-3.4\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg></span></div>\n        <div class=\"grp-row\"><span>for at least</span><span class=\"pill-btn\" style=\"height:24px;\">5 minutes <svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M8.5 9.2L12 5.8l3.5 3.4M8.5 14.8L12 18.2l3.5-3.4\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg></span></div>\n      </div>\n      <div class=\"grp-foot\">100% is one full CPU core, the same scale Activity Monitor uses.</div>\n      <div class=\"grp-title\">Memory</div>\n      <div class=\"grp\">\n        <div class=\"grp-row\"><span>Alert when memory pressure stays elevated</span><span class=\"toggle on\"><span class=\"toggle-knob\"></span></span></div>\n      </div>\n      <div class=\"grp-title\">Quiet hours</div>\n      <div class=\"grp\">\n        <div class=\"grp-row\"><span>Don\u2019t send alerts during quiet hours</span><span class=\"toggle on\"><span class=\"toggle-knob\"></span></span></div>\n        <div class=\"grp-row\"><span>Schedule</span><span class=\"t-detail c-sec mono\">10:00 PM to 7:00 AM (next day)</span></div>\n      </div>\n    </div></div>", "privacy": "<div class=\"set-win\"><div class=\"set-top\">\n          <div class=\"set-bar\">\n            <div class=\"traffic-lights\"><span class=\"tl tl-r\"></span><span class=\"tl tl-y\"></span><span class=\"tl tl-g\"></span></div>\n            <span class=\"t-headline\">Settings</span>\n            <span style=\"width:52px;\"></span>\n          </div>\n          <div class=\"set-tabs\"><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><circle cx=\"12\" cy=\"12\" r=\"3.2\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><path d=\"M12 4v2.2M12 17.8V20M4 12h2.2M17.8 12H20M6.3 6.3l1.6 1.6M16.1 16.1l1.6 1.6M17.7 6.3l-1.6 1.6M7.9 16.1l-1.6 1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/></svg><span>General</span></div><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"3.5\" y=\"5.5\" width=\"17\" height=\"13\" rx=\"2.5\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M4 9.2h16\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg><span>Menu Bar</span></div><div class=\"set-tab\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M12 4.5a5 5 0 0 0-5 5v3.5l-1.5 2h13L17 13V9.5a5 5 0 0 0-5-5z\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M10 17.5a2 2 0 0 0 4 0\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/></svg><span>Alerts</span></div><div class=\"set-tab active\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M9 11V5.5a1.2 1.2 0 1 1 2.4 0V10M11.4 10V4.5a1.2 1.2 0 1 1 2.4 0V10M13.8 10V5.8a1.2 1.2 0 1 1 2.4 0V11M16.2 11V8.2a1.2 1.2 0 1 1 2.4 0V14a6 6 0 0 1-6 6h-1.2a5.5 5.5 0 0 1-4.8-2.8L5 13.5a1.2 1.2 0 0 1 2-1.3L9 14\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg><span>Privacy</span></div></div>\n        </div><div class=\"set-body\" style=\"gap:12px;\">\n      <div class=\"grp-title\">Network</div>\n      <div class=\"grp\">\n        <div class=\"grp-row\"><div><div>Offline mode</div><div class=\"t-caption c-sec\">Pulse makes no connections at all, not even to check for updates.</div></div><span class=\"toggle\"><span class=\"toggle-knob\"></span></span></div>\n        <div class=\"grp-row\"><span>Network connections right now</span><span style=\"display:inline-flex;align-items:center;gap:5px;\" class=\"mono\"><span class=\"c-normal\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><circle cx=\"12\" cy=\"12\" r=\"9.5\" fill=\"currentColor\" fill-opacity=\"0.18\"/><circle cx=\"12\" cy=\"12\" r=\"8\" fill=\"currentColor\"/><path d=\"M8.6 12.2l2.3 2.3 4.6-4.8\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg></span>0</span></div>\n        <div class=\"grp-row\"><span>Connections since Oriv Pulse opened</span><span class=\"c-sec\">None</span></div>\n      </div>\n      <div class=\"grp-foot\">Oriv Pulse has no accounts, analytics or tracking, and everything it measures stays on this Mac. Its only connection is to oriv.dev for update checks when enabled. Confirm independently with LuLu or Little Snitch.</div>\n      <div class=\"grp-title\">History</div>\n      <div class=\"grp\">\n        <div class=\"grp-row\"><span>Record usage history</span><span class=\"toggle on\"><span class=\"toggle-knob\"></span></span></div>\n        <div class=\"grp-row\"><span>Stored at</span><span class=\"btn-link mono\">~/Library/Application Support/Oriv Pulse</span></div>\n        <div class=\"grp-row\"><span>Size</span><span class=\"c-sec mono\">4.8 MB</span></div>\n        <div class=\"grp-row\"><span>Keep history for</span><span class=\"pill-btn\" style=\"height:24px;\">30 days <svg width=\"11\" height=\"11\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M8.5 9.2L12 5.8l3.5 3.4M8.5 14.8L12 18.2l3.5-3.4\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg></span></div>\n        <div class=\"grp-row\"><span class=\"btn\" style=\"color:var(--critical);\">Delete All History\u2026</span></div>\n      </div>\n      <div class=\"grp-foot\">Minute-by-minute detail is kept for 24 hours; hourly summaries, alerts and launches for the time you choose.</div>\n      <div class=\"grp-title\">Pulse\u2019s own usage</div>\n      <div class=\"grp\">\n        <div class=\"grp-row\"><span>CPU</span><span class=\"c-sec mono\">0.8%</span></div>\n        <div class=\"grp-row\"><span>Memory</span><span class=\"c-sec mono\">46 MB</span></div>\n      </div>\n    </div></div>", "acknowledgements": "<div class=\"set-win\">\n      <div style=\"padding:20px 24px 0;display:flex;flex-direction:column;gap:3px;\">\n        <div class=\"t-title\">Acknowledgements</div>\n        <div class=\"t-detail c-sec\">Third-party software included in Oriv Pulse</div>\n      </div>\n      <div style=\"flex:1;padding:14px 24px;display:flex;flex-direction:column;min-height:0;\">\n        <div style=\"flex:1;background:var(--bg-card);border:1px solid var(--sep);border-radius:12px;padding:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.55;color:var(--text-secondary);white-space:pre-wrap;overflow:hidden;\">\n<strong style=\"color:var(--text-primary);\">Sparkle 2.10.1</strong>\nhttps://sparkle-project.org\n\nCopyright (c) 2006\u20132013 Andy Matuschak.\nCopyright (c) 2009\u20132013 Elgato Systems GmbH.\nCopyright (c) 2011\u20132014 Kornel Lesinski.\nCopyright (c) 2015\u20132024 Sparkle Project.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software...\n        </div>\n      </div>\n      <div style=\"padding:12px 24px 16px;border-top:1px solid var(--sep);display:flex;justify-content:flex-end;\">\n        <span class=\"btn btn-primary\" style=\"padding:0 16px;\">Done</span>\n      </div>\n    </div>"};
+const params = new URLSearchParams(window.location.search);
+const theme = params.get("theme") === "dark" ? "dark" : "light";
+const state = params.get("state") || "general";
+const compact = params.get("compact") === "1" || window.innerWidth <= 940;
+document.body.setAttribute("data-theme", theme);
+const root = document.getElementById("root");
+if (compact) root.classList.add("compact");
+const key = VIEWS[state + ":" + theme] ? (state + ":" + theme) : (VIEWS[state] ? state : "general");
+root.innerHTML = VIEWS[key];
+</script>
+</body>
+</html>

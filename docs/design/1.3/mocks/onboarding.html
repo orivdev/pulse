@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Onboarding — Oriv Pulse 1.3 Mock</title>
+<style>
+
+:root {
+  --bg-window: #FFFFFF;
+  --bg-canvas: #FFFFFF;
+  --bg-sidebar: rgba(244, 244, 247, 0.94);
+  --bg-card: #F5F5F7;
+  --bg-card-inner: #ECECF0;
+  --bg-inspector: #F8F8FA;
+  --bg-control: rgba(0, 0, 0, 0.055);
+  --bg-control-active: #FFFFFF;
+  --bg-row-hover: rgba(0, 0, 0, 0.042);
+  --bg-row-alt: rgba(0, 0, 0, 0.024);
+  --bg-row-selected: rgba(46, 106, 109, 0.13);
+  --bg-glass: rgba(250, 250, 252, 0.84);
+  --bg-popover: rgba(248, 248, 250, 0.92);
+  --badge-bg: rgba(0, 0, 0, 0.07);
+  --track: rgba(0, 0, 0, 0.09);
+  --gap-shade: rgba(0, 0, 0, 0.06);
+  --sep: rgba(0, 0, 0, 0.085);
+  --sep-strong: rgba(0, 0, 0, 0.14);
+  --text-primary: #1D1D1F;
+  --text-secondary: #5E5E63;
+  --text-tertiary: #8A8A8F;
+
+  /* Refined 1.3 WCAG AA/AAA Palette */
+  --brand: #2E6A6D;
+  --brand-fill: #2E6A6D;
+  --brand-on-fill: #FFFFFF;
+  --brand-soft: rgba(46, 106, 109, 0.12);
+  --cpu: #0A6CD6;
+  --memory: #7A3FC8;
+  --mem-wired: #3F3394;
+  --mem-compressed: #9B6CD4;
+  --mem-cached: rgba(60, 60, 67, 0.28);
+  --disk: #9E4D00;
+  --network: #00727A;
+  --energy: #B8327A;
+  --normal: #157432;
+  --normal-soft: rgba(21, 116, 50, 0.12);
+  --elevated: #8C5500;
+  --elevated-soft: rgba(140, 85, 0, 0.12);
+  --critical: #B72020;
+  --critical-soft: rgba(183, 32, 32, 0.12);
+
+  --shadow-control: 0 0.5px 1px rgba(0,0,0,0.08), 0 0 0 0.5px rgba(0,0,0,0.06);
+  --shadow-glass: 0 8px 24px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.08);
+  --shadow-sidebar: 0 0 0 0.5px rgba(0,0,0,0.08), 0 2px 10px rgba(0,0,0,0.04);
+}
+
+[data-theme="dark"] {
+  --bg-window: #1E1E20;
+  --bg-canvas: #1E1E20;
+  --bg-sidebar: rgba(38, 38, 41, 0.94);
+  --bg-card: #28282B;
+  --bg-card-inner: #323236;
+  --bg-inspector: #232326;
+  --bg-control: rgba(255, 255, 255, 0.08);
+  --bg-control-active: rgba(255, 255, 255, 0.16);
+  --bg-row-hover: rgba(255, 255, 255, 0.055);
+  --bg-row-alt: rgba(255, 255, 255, 0.03);
+  --bg-row-selected: rgba(124, 196, 192, 0.18);
+  --bg-glass: rgba(44, 44, 48, 0.84);
+  --bg-popover: rgba(38, 38, 42, 0.94);
+  --badge-bg: rgba(255, 255, 255, 0.10);
+  --track: rgba(255, 255, 255, 0.11);
+  --gap-shade: rgba(255, 255, 255, 0.065);
+  --sep: rgba(255, 255, 255, 0.09);
+  --sep-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #F5F5F7;
+  --text-secondary: #A1A1A6;
+  --text-tertiary: #737378;
+
+  --brand: #7CC4C0;
+  --brand-fill: #2E6A6D;
+  --brand-on-fill: #FFFFFF;
+  --brand-soft: rgba(124, 196, 192, 0.16);
+  --cpu: #4BA3FF;
+  --memory: #B58CFF;
+  --mem-wired: #8E80F5;
+  --mem-compressed: #DFCBFF;
+  --mem-cached: rgba(235, 235, 245, 0.28);
+  --disk: #FFA54A;
+  --network: #4FD1D9;
+  --energy: #FF7EB9;
+  --normal: #4CD964;
+  --normal-soft: rgba(76, 217, 100, 0.14);
+  --elevated: #FFC53D;
+  --elevated-soft: rgba(255, 197, 61, 0.14);
+  --critical: #FF7878;
+  --critical-soft: rgba(255, 120, 120, 0.14);
+
+  --shadow-control: 0 0.5px 1px rgba(0,0,0,0.3), 0 0 0 0.5px rgba(255,255,255,0.08);
+  --shadow-glass: 0 12px 32px rgba(0,0,0,0.45), 0 0 0 0.5px rgba(255,255,255,0.14);
+  --shadow-sidebar: 0 0 0 0.5px rgba(255,255,255,0.09), 0 4px 16px rgba(0,0,0,0.28);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  font-size: 13px; line-height: 1.38;
+  color: var(--text-primary);
+  background: var(--bg-window);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+.mono { font-variant-numeric: tabular-nums; }
+.t-window-title { font-size: 17px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; }
+.t-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.28; }
+.t-headline { font-size: 13px; font-weight: 600; line-height: 1.3; }
+.t-body { font-size: 13px; font-weight: 400; line-height: 1.38; }
+.t-detail { font-size: 12px; font-weight: 400; line-height: 1.35; }
+.t-caption { font-size: 11px; font-weight: 400; line-height: 1.35; }
+.t-section { font-size: 11px; font-weight: 600; line-height: 1.3; color: var(--text-secondary); }
+.t-badge { font-size: 10px; font-weight: 500; line-height: 1.2; }
+.t-metric-lg { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.t-metric-md { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.t-metric-inline { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.c-sec { color: var(--text-secondary); }
+.c-ter { color: var(--text-tertiary); }
+.c-brand { color: var(--brand); }
+.c-cpu { color: var(--cpu); }
+.c-mem { color: var(--memory); }
+.c-disk { color: var(--disk); }
+.c-energy { color: var(--energy); }
+.c-normal { color: var(--normal); }
+.c-elevated { color: var(--elevated); }
+.c-critical { color: var(--critical); }
+
+/* macOS 26 Tahoe Window Shell */
+.app-shell {
+  display: flex;
+  width: 100%; height: 100%;
+  background: var(--bg-window);
+  overflow: hidden;
+}
+
+.sidebar-wrap {
+  width: 220px; flex-shrink: 0;
+  padding: 8px 0 8px 8px;
+  display: flex; flex-direction: column;
+}
+.compact .sidebar-wrap { width: 192px; }
+
+.sidebar {
+  flex: 1;
+  background: var(--bg-sidebar);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sidebar);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+.sidebar-top {
+  height: 44px; padding: 0 12px 0 14px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+
+.traffic-lights { display: flex; gap: 8px; align-items: center; }
+.tl { width: 12px; height: 12px; border-radius: 50%; }
+.tl-r { background: #FF5F57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+.tl-y { background: #FEBC2E; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+.tl-g { background: #28C840; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+
+.icon-btn-ghost {
+  width: 26px; height: 26px; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-secondary);
+}
+
+.sidebar-nav { padding: 4px 10px 8px; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.sidebar-section-hdr {
+  font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+  padding: 8px 10px 4px; letter-spacing: 0.01em;
+}
+.nav-item {
+  height: 30px; padding: 0 10px; border-radius: 8px;
+  display: flex; align-items: center; gap: 9px;
+  font-size: 13px; font-weight: 450; color: var(--text-primary);
+}
+.nav-item .nav-ic { color: var(--text-secondary); }
+.nav-item.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 550;
+}
+.nav-item.active .nav-ic { color: var(--brand); }
+.nav-badge {
+  margin-left: auto;
+  min-width: 18px; height: 17px; padding: 0 5px;
+  border-radius: 999px;
+  background: var(--elevated-soft);
+  color: var(--elevated);
+  font-size: 10px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.nav-badge.crit { background: var(--critical-soft); color: var(--critical); }
+
+.sidebar-footer {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--sep);
+  display: flex; align-items: center; gap: 7px;
+  font-size: 11px; color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.compact .sidebar-footer { padding: 10px 10px 12px; font-size: 10.5px; gap: 6px; }
+.sidebar-footer .brand-glyph { width: 15px; height: 13px; color: var(--brand); flex-shrink: 0; }
+.sidebar-footer.paused { color: var(--brand); font-weight: 500; }
+
+/* Main column */
+.main-col {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column;
+  position: relative;
+}
+
+.toolbar {
+  height: 52px; flex-shrink: 0;
+  padding: 0 20px;
+  display: flex; align-items: center; gap: 12px;
+  border-bottom: 1px solid var(--sep);
+}
+.toolbar-titles { display: flex; flex-direction: column; min-width: 0; }
+.toolbar-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+.toolbar-sub { font-size: 11px; color: var(--text-secondary); line-height: 1.25; font-variant-numeric: tabular-nums; }
+.toolbar-spacer { flex: 1; }
+.toolbar-group { display: flex; align-items: center; gap: 8px; }
+
+/* Tahoe pill controls */
+.seg {
+  display: inline-flex; align-items: center;
+  padding: 2px; border-radius: 999px;
+  background: var(--bg-control);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+}
+.seg-item {
+  height: 24px; padding: 0 11px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 500; color: var(--text-secondary);
+  white-space: nowrap;
+}
+.seg-item.active {
+  background: var(--bg-control-active);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-control);
+}
+.seg-sm .seg-item { height: 21px; padding: 0 9px; font-size: 11px; }
+
+.pill-btn {
+  height: 28px; padding: 0 11px; border-radius: 999px;
+  background: var(--bg-control);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 500; color: var(--text-primary);
+  white-space: nowrap;
+}
+.pill-btn.icon-only { width: 28px; padding: 0; justify-content: center; }
+.pill-btn.active { background: var(--brand-soft); color: var(--brand); }
+
+.search-pill {
+  height: 28px; width: 204px; padding: 0 10px; border-radius: 999px;
+  background: var(--bg-control);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-tertiary);
+  white-space: nowrap; overflow: hidden;
+}
+.search-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compact .search-pill { width: 148px; }
+
+.btn {
+  height: 26px; padding: 0 11px; border-radius: 7px;
+  background: var(--bg-control);
+  box-shadow: var(--shadow-control);
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 12px; font-weight: 500; color: var(--text-primary);
+  white-space: nowrap;
+}
+.btn-sm { height: 22px; padding: 0 9px; font-size: 11px; border-radius: 6px; }
+.btn-lg { height: 34px; padding: 0 20px; font-size: 13px; font-weight: 550; border-radius: 9px; }
+.btn-primary {
+  background: var(--brand-fill); color: var(--brand-on-fill);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+}
+.btn-danger {
+  background: var(--critical); color: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+}
+.btn-link {
+  background: transparent; box-shadow: none; padding: 0; height: auto;
+  color: var(--brand); font-weight: 500; font-size: 12px;
+}
+.btn-icon { width: 26px; padding: 0; }
+.btn-disabled { opacity: 0.42; }
+
+/* Workspace body + optional inspector */
+.body-split {
+  flex: 1; min-height: 0;
+  display: flex; position: relative;
+}
+.scroll-area {
+  flex: 1; min-width: 0;
+  padding: 20px 24px 24px;
+  display: flex; flex-direction: column; gap: 16px;
+  overflow: hidden;
+}
+.compact .scroll-area { padding: 16px 18px 18px; gap: 14px; }
+
+/* Cards */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.card-tight { padding: 12px 14px; gap: 10px; }
+
+.card-hdr {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+}
+.card-hdr-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+/* Badges */
+.status-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2.5px 7px; border-radius: 999px;
+  font-size: 10px; font-weight: 600; white-space: nowrap;
+}
+.status-badge.normal { background: var(--normal-soft); color: var(--normal); }
+.status-badge.elevated { background: var(--elevated-soft); color: var(--elevated); }
+.status-badge.critical { background: var(--critical-soft); color: var(--critical); }
+
+/* Bars */
+.usage-bar {
+  height: 5px; border-radius: 999px;
+  background: var(--track);
+  overflow: hidden; flex-shrink: 0;
+}
+.usage-bar-fill { height: 100%; border-radius: 999px; }
+
+.seg-bar {
+  height: 10px; border-radius: 5px;
+  background: var(--track);
+  display: flex; gap: 1.5px; overflow: hidden;
+}
+.seg-bar > div { height: 100%; }
+
+/* Summary KPI Strip (Power & History) */
+.kpi-strip {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+}
+.kpi-strip-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.compact .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.compact .kpi-strip-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.compact .kpi-strip-5 .kpi-box { padding: 8px 10px; }
+.compact .kpi-strip-5 .kpi-val { font-size: 15px; }
+.kpi-box {
+  background: var(--bg-card);
+  border: 1px solid var(--sep);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex; flex-direction: column; gap: 3px;
+  min-width: 0;
+}
+.kpi-box.clickable { border-color: rgba(46,106,109,0.28); }
+[data-theme="dark"] .kpi-box.clickable { border-color: rgba(124,196,192,0.28); }
+.kpi-val {
+  font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.kpi-sub { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Ranked App Row (flush right, zero dead margin!) */
+.rank-list { display: flex; flex-direction: column; gap: 2px; }
+.rank-row {
+  height: 30px; padding: 0 8px; margin: 0 -8px;
+  border-radius: 8px;
+  display: flex; align-items: center; gap: 8px;
+}
+.rank-row.hovered { background: var(--bg-row-hover); }
+.rank-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rank-count { font-size: 10px; color: var(--text-tertiary); font-weight: 500; flex-shrink: 0; }
+.rank-spacer { flex: 1; min-width: 8px; }
+.rank-bar { width: 56px; }
+.rank-v1 { width: 58px; text-align: right; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.rank-v2 { width: 64px; text-align: right; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* Tables */
+.table-wrap {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+.tbl-head {
+  height: 28px; padding: 0 16px;
+  border-bottom: 1px solid var(--sep);
+  display: flex; align-items: center; gap: 10px;
+  font-size: 11px; font-weight: 600; color: var(--text-secondary);
+}
+.tbl-body { flex: 1; overflow: hidden; padding: 4px 8px; display: flex; flex-direction: column; gap: 1px; }
+.tbl-row {
+  height: 29px; padding: 0 8px; border-radius: 6px;
+  display: flex; align-items: center; gap: 10px;
+  font-size: 12.5px;
+}
+.tbl-row:nth-child(even) { background: var(--bg-row-alt); }
+.tbl-row.selected { background: var(--bg-row-selected); }
+.tbl-cell { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tbl-num { text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* Inspector */
+.inspector {
+  width: 336px; flex-shrink: 0;
+  background: var(--bg-inspector);
+  border-left: 1px solid var(--sep);
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 14px;
+  overflow: hidden;
+}
+.stat-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat-tile {
+  background: var(--bg-card);
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+  padding: 10px 11px;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.stat-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+
+/* Floating Liquid Glass bar */
+.glass-bar {
+  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+  background: var(--bg-glass);
+  backdrop-filter: blur(20px) saturate(1.8);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  border: 1px solid var(--sep-strong);
+  box-shadow: var(--shadow-glass);
+  border-radius: 999px;
+  padding: 7px 14px;
+  display: inline-flex; align-items: center; gap: 10px;
+  z-index: 10;
+}
+.glass-div { width: 1px; height: 15px; background: var(--sep-strong); }
+
+/* Empty state */
+.empty-box {
+  flex: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 8px; padding: 28px 24px;
+}
+.empty-ic { color: var(--text-tertiary); margin-bottom: 4px; }
+.empty-msg { max-width: 360px; font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+.empty-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+/* Notices / Banners */
+.notice-banner {
+  border-radius: 12px; padding: 11px 14px;
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid transparent;
+}
+.notice-elevated { background: var(--elevated-soft); border-color: rgba(140,85,0,0.18); }
+.notice-critical { background: var(--critical-soft); border-color: rgba(183,32,32,0.22); }
+.notice-calm { background: var(--brand-soft); border-color: rgba(46,106,109,0.20); }
+[data-theme="dark"] .notice-elevated { border-color: rgba(255,197,61,0.22); }
+[data-theme="dark"] .notice-critical { border-color: rgba(255,120,120,0.25); }
+[data-theme="dark"] .notice-calm { border-color: rgba(124,196,192,0.22); }
+
+/* Divider */
+.divider { height: 1px; background: var(--sep); flex-shrink: 0; }
+.muted-live { opacity: 0.68; }
+
+
+    .onb-wrap {
+      width: 100%; height: 100%;
+      background: var(--bg-window);
+      padding: 32px 36px 28px;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    }
+    .onb-feat { display: flex; align-items: flex-start; gap: 13px; }
+    .onb-ic {
+      width: 34px; height: 34px; border-radius: 9px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .onb-card {
+      width: 100%; max-width: 440px;
+      background: var(--bg-card); border: 1px solid var(--sep); border-radius: 14px;
+      padding: 14px 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .chk-onb {
+      width: 16px; height: 16px; border-radius: 4.5px; background: var(--brand-fill);
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    
+</style>
+</head>
+<body data-theme="light">
+<div id="root" style="width:100%;height:100%;"></div>
+<script>
+const VIEWS = {"default:light": "<div class=\"onb-wrap\">\n          <div style=\"display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;\">\n            <svg width=\"92\" height=\"92\" viewBox=\"0 0 1024 1024\" style=\"display:block;flex-shrink:0;filter:drop-shadow(0 3px 7px rgba(0,0,0,0.22));\">\n      <defs><linearGradient id=\"pg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#356C70\"/><stop offset=\"100%\" stop-color=\"#1F4548\"/></linearGradient></defs>\n      <rect x=\"32\" y=\"32\" width=\"960\" height=\"960\" rx=\"216\" fill=\"url(#pg)\" stroke=\"rgba(255,255,255,0.18)\" stroke-width=\"14\"/>\n      <path fill=\"#FFF7ED\" d=\"M 416 474 L 353 474 C 309.656 474 272.21 483.302 244.26 501.823 C 212.891 522.61 195 554.2 195 591 C 195 628.241 211.708 660.517 241.42 682.281 C 268.324 701.987 304.295 712 345 712 C 386.544 712 418.802 701.72 445.449 679.902 C 457.152 670.319 467.479 658.791 477.603 644.606 C 485.498 633.542 492.91 621.499 502.938 603.95 L 586.938 457.95 C 604.57 427.095 614.999 412.482 626.699 402.902 C 638.983 392.844 654.181 388 679 388 C 704.555 388 724.87 393.655 737.67 403.031 C 748.027 410.617 753 420.223 753 433 C 753 443.645 748.395 451.776 737.76 458.823 C 723.492 468.278 700.458 474 671 474 L 608 474 L 608 550 L 671 550 C 714.344 550 751.79 540.698 779.74 522.177 C 811.109 501.39 829 469.8 829 433 C 829 395.759 812.292 363.483 782.58 341.719 C 755.676 322.013 719.705 312 679 312 C 637.456 312 605.198 322.28 578.551 344.098 C 566.848 353.681 556.521 365.209 546.397 379.394 C 538.502 390.458 531.09 402.501 521.062 420.05 L 437.062 566.05 C 419.43 596.905 409.001 611.518 397.301 621.098 C 385.017 631.156 369.819 636 345 636 C 319.445 636 299.13 630.345 286.33 620.969 C 275.973 613.383 271 603.777 271 591 C 271 580.355 275.605 572.224 286.24 565.177 C 300.508 555.722 323.542 550 353 550 L 416 550 Z\"/>\n    </svg>\n            <div style=\"font-size:22px;font-weight:600;letter-spacing:-0.02em;margin-top:4px;\">Welcome to Oriv Pulse</div>\n            <div class=\"t-body c-sec\">Know what\u2019s slowing your Mac down, and fix it.</div>\n          </div>\n          <div style=\"width:100%;max-width:410px;display:flex;flex-direction:column;gap:16px;\">\n            <div class=\"onb-feat\">\n              <div class=\"onb-ic\" style=\"background:rgba(10,108,214,0.12);color:var(--cpu);\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><circle cx=\"12\" cy=\"13\" r=\"7.5\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><path d=\"M12 13l3.8-3.8\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"/><circle cx=\"12\" cy=\"13\" r=\"1.4\" fill=\"currentColor\"/></svg></div>\n              <div>\n                <div class=\"t-headline\">Every app, measured</div>\n                <div class=\"t-detail c-sec\">CPU, memory and power for each app, with its helpers grouped together.</div>\n              </div>\n            </div>\n            <div class=\"onb-feat\">\n              <div class=\"onb-ic\" style=\"background:rgba(122,63,200,0.12);color:var(--memory);\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M4.8 12a7.2 7.2 0 1 0 2.1-5.1L4.8 9\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M4.8 5.2V9h3.8\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M12 8.2V12l2.6 1.8\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" fill=\"none\"/></svg></div>\n              <div>\n                <div class=\"t-headline\">History that explains spikes</div>\n                <div class=\"t-detail c-sec\">See which app caused yesterday\u2019s slowdown, minute by minute.</div>\n              </div>\n            </div>\n            <div class=\"onb-feat\">\n              <div class=\"onb-ic\" style=\"background:var(--brand-soft);color:var(--brand);\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M12 3.5l7 3v5.5c0 4.6-3 7.5-7 9-4-1.5-7-4.4-7-9V6.5l7-3z\" stroke=\"currentColor\" stroke-width=\"1.7\" fill=\"none\"/><rect x=\"9.5\" y=\"11\" width=\"5\" height=\"4\" rx=\"1\" fill=\"currentColor\"/><path d=\"M10.5 11V9.6a1.5 1.5 0 0 1 3 0V11\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/></svg></div>\n              <div>\n                <div class=\"t-headline\">Private by design</div>\n                <div class=\"t-detail c-sec\">No accounts, no servers, no analytics. Runs quietly from your menu bar even when you close the window.</div>\n              </div>\n            </div>\n          </div>\n          <div class=\"onb-card\">\n            <div style=\"display:flex;align-items:center;gap:10px;\">\n              <span class=\"chk-onb\"><svg width=\"10\" height=\"10\" viewBox=\"0 0 12 12\"><path d=\"M2.5 6.3l2.3 2.3 4.7-5\" stroke=\"#fff\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></span>\n              <span class=\"t-body\">Open Oriv Pulse at login so history has no gaps</span>\n            </div>\n            <div class=\"divider\"></div>\n            <div style=\"display:flex;align-items:center;justify-content:space-between;\">\n              <span class=\"t-body\">Alerts for runaway apps</span>\n              <span class=\"btn\">Allow Notifications\u2026</span>\n            </div>\n          </div>\n          <span class=\"btn btn-primary btn-lg\">Get Started</span>\n        </div>", "default:dark": "<div class=\"onb-wrap\">\n          <div style=\"display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;\">\n            <svg width=\"92\" height=\"92\" viewBox=\"0 0 1024 1024\" style=\"display:block;flex-shrink:0;filter:drop-shadow(0 3px 7px rgba(0,0,0,0.22));\">\n      <defs><linearGradient id=\"pg\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#222526\"/><stop offset=\"100%\" stop-color=\"#121415\"/></linearGradient>\n                <linearGradient id=\"pm\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#86CFCB\"/><stop offset=\"100%\" stop-color=\"#4B8B8F\"/></linearGradient></defs>\n      <rect x=\"32\" y=\"32\" width=\"960\" height=\"960\" rx=\"216\" fill=\"url(#pg)\" stroke=\"rgba(255,255,255,0.14)\" stroke-width=\"18\"/>\n      <path fill=\"url(#pm)\" d=\"M 416 474 L 353 474 C 309.656 474 272.21 483.302 244.26 501.823 C 212.891 522.61 195 554.2 195 591 C 195 628.241 211.708 660.517 241.42 682.281 C 268.324 701.987 304.295 712 345 712 C 386.544 712 418.802 701.72 445.449 679.902 C 457.152 670.319 467.479 658.791 477.603 644.606 C 485.498 633.542 492.91 621.499 502.938 603.95 L 586.938 457.95 C 604.57 427.095 614.999 412.482 626.699 402.902 C 638.983 392.844 654.181 388 679 388 C 704.555 388 724.87 393.655 737.67 403.031 C 748.027 410.617 753 420.223 753 433 C 753 443.645 748.395 451.776 737.76 458.823 C 723.492 468.278 700.458 474 671 474 L 608 474 L 608 550 L 671 550 C 714.344 550 751.79 540.698 779.74 522.177 C 811.109 501.39 829 469.8 829 433 C 829 395.759 812.292 363.483 782.58 341.719 C 755.676 322.013 719.705 312 679 312 C 637.456 312 605.198 322.28 578.551 344.098 C 566.848 353.681 556.521 365.209 546.397 379.394 C 538.502 390.458 531.09 402.501 521.062 420.05 L 437.062 566.05 C 419.43 596.905 409.001 611.518 397.301 621.098 C 385.017 631.156 369.819 636 345 636 C 319.445 636 299.13 630.345 286.33 620.969 C 275.973 613.383 271 603.777 271 591 C 271 580.355 275.605 572.224 286.24 565.177 C 300.508 555.722 323.542 550 353 550 L 416 550 Z\"/>\n    </svg>\n            <div style=\"font-size:22px;font-weight:600;letter-spacing:-0.02em;margin-top:4px;\">Welcome to Oriv Pulse</div>\n            <div class=\"t-body c-sec\">Know what\u2019s slowing your Mac down, and fix it.</div>\n          </div>\n          <div style=\"width:100%;max-width:410px;display:flex;flex-direction:column;gap:16px;\">\n            <div class=\"onb-feat\">\n              <div class=\"onb-ic\" style=\"background:rgba(10,108,214,0.12);color:var(--cpu);\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><circle cx=\"12\" cy=\"13\" r=\"7.5\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><path d=\"M12 13l3.8-3.8\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"/><circle cx=\"12\" cy=\"13\" r=\"1.4\" fill=\"currentColor\"/></svg></div>\n              <div>\n                <div class=\"t-headline\">Every app, measured</div>\n                <div class=\"t-detail c-sec\">CPU, memory and power for each app, with its helpers grouped together.</div>\n              </div>\n            </div>\n            <div class=\"onb-feat\">\n              <div class=\"onb-ic\" style=\"background:rgba(122,63,200,0.12);color:var(--memory);\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M4.8 12a7.2 7.2 0 1 0 2.1-5.1L4.8 9\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M4.8 5.2V9h3.8\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M12 8.2V12l2.6 1.8\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" fill=\"none\"/></svg></div>\n              <div>\n                <div class=\"t-headline\">History that explains spikes</div>\n                <div class=\"t-detail c-sec\">See which app caused yesterday\u2019s slowdown, minute by minute.</div>\n              </div>\n            </div>\n            <div class=\"onb-feat\">\n              <div class=\"onb-ic\" style=\"background:var(--brand-soft);color:var(--brand);\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M12 3.5l7 3v5.5c0 4.6-3 7.5-7 9-4-1.5-7-4.4-7-9V6.5l7-3z\" stroke=\"currentColor\" stroke-width=\"1.7\" fill=\"none\"/><rect x=\"9.5\" y=\"11\" width=\"5\" height=\"4\" rx=\"1\" fill=\"currentColor\"/><path d=\"M10.5 11V9.6a1.5 1.5 0 0 1 3 0V11\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/></svg></div>\n              <div>\n                <div class=\"t-headline\">Private by design</div>\n                <div class=\"t-detail c-sec\">No accounts, no servers, no analytics. Runs quietly from your menu bar even when you close the window.</div>\n              </div>\n            </div>\n          </div>\n          <div class=\"onb-card\">\n            <div style=\"display:flex;align-items:center;gap:10px;\">\n              <span class=\"chk-onb\"><svg width=\"10\" height=\"10\" viewBox=\"0 0 12 12\"><path d=\"M2.5 6.3l2.3 2.3 4.7-5\" stroke=\"#fff\" stroke-width=\"2\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg></span>\n              <span class=\"t-body\">Open Oriv Pulse at login so history has no gaps</span>\n            </div>\n            <div class=\"divider\"></div>\n            <div style=\"display:flex;align-items:center;justify-content:space-between;\">\n              <span class=\"t-body\">Alerts for runaway apps</span>\n              <span class=\"btn\">Allow Notifications\u2026</span>\n            </div>\n          </div>\n          <span class=\"btn btn-primary btn-lg\">Get Started</span>\n        </div>"};
+const params = new URLSearchParams(window.location.search);
+const theme = params.get("theme") === "dark" ? "dark" : "light";
+const state = params.get("state") || "default";
+const compact = params.get("compact") === "1" || window.innerWidth <= 940;
+document.body.setAttribute("data-theme", theme);
+const root = document.getElementById("root");
+if (compact) root.classList.add("compact");
+const key = VIEWS[state + ":" + theme] ? (state + ":" + theme) : (VIEWS[state] ? state : "default");
+root.innerHTML = VIEWS[key];
+</script>
+</body>
+</html>
