@@ -93,25 +93,37 @@ import Testing
     }
 }
 
+/// CPU time this process has used, from the kernel's own count.
+private func processCPUSeconds() -> Double {
+    Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)) / 1e9
+}
+
 @Suite struct SamplerTests {
     @Test func liveSampleSeesThisProcessAndMeasuresCPU() async throws {
         let sampler = Sampler()
+        let beforeBaseline = processCPUSeconds()
         let baseline = await sampler.sample()
+        let afterBaseline = processCPUSeconds()
         #expect(baseline.isBaseline)
         #expect(baseline.processes.count > 10)
 
-        // Burn some CPU so the next sample has a measurable rate.
-        let deadline = Date().addingTimeInterval(0.4)
+        // Burn some CPU so the next sample has a measurable rate. This counts CPU time, not clock time,
+        // so the test holds on a Mac too busy to give this process a full core.
         var x = 0.0
-        while Date() < deadline { x += sin(x) + 1 }
+        while processCPUSeconds() - afterBaseline < 0.4 { x += sin(x) + 1 }
         #expect(x > 0)
 
+        let beforeSample = processCPUSeconds()
         let snapshot = await sampler.sample()
+        let afterSample = processCPUSeconds()
         #expect(!snapshot.isBaseline)
         let me = try #require(snapshot.processes.first { $0.pid == getpid() })
         #expect(me.isAccessible)
         #expect(me.memoryBytes > 1_000_000)
-        #expect(me.cpuPercent > 20)
+        // What Pulse measured must match what this process really used between the two samples.
+        let measured = me.cpuPercent / 100 * snapshot.interval
+        #expect(measured > (beforeSample - afterBaseline) * 0.9)
+        #expect(measured < (afterSample - beforeBaseline) * 1.1)
         #expect(me.restriction == .isSelf)
         #expect(snapshot.system.memory.total > 0)
         #expect(snapshot.system.memory.used > 0)
