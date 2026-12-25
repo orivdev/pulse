@@ -131,7 +131,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         signal(SIGTERM, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-        source.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+        source.setEventHandler {
+            MainActor.assumeIsolated {
+                // quitPulse closes any open sheet first; macOS would ignore the request otherwise.
+                if let model = Self.model { model.quitPulse() } else { NSApp.terminate(nil) }
+            }
+        }
         source.resume()
         terminateSignal = source
         UNUserNotificationCenter.current().delegate = self
