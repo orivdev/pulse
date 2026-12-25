@@ -138,6 +138,10 @@ final class PulseModel {
     private var showsInspectorWhenWide = true
     private var showsInspectorWhenNarrow = false
     var isWindowNarrow = false
+    #if DEBUG
+    /// Captures only: the current section selects something, so its inspector or selection bar shows.
+    var selectsForCapture = false
+    #endif
     /// True while a floating action bar sits at the bottom of the window, so toasts appear above it.
     var hasFloatingBar = false
     var quitTarget: QuitTarget?
@@ -277,8 +281,10 @@ final class PulseModel {
 
     private var isUIVisible: Bool { !visibleSurfaces.isEmpty }
 
+    /// A baseline (the first sample, or the first after sleep) has no rates, and showing it would look like
+    /// a Mac at 0%. The views keep "Measuring…" or the last real reading for the moment until the next one.
     private func publish(_ snapshot: Snapshot) {
-        self.snapshot = snapshot
+        if !snapshot.isBaseline { self.snapshot = snapshot }
         ownSockets = PrivacyInspector.socketSummary()
     }
 
@@ -383,20 +389,25 @@ final class PulseModel {
             return
         }
         lastScanWasForDisplay = isUIVisible
-        let snapshot = await sampler.sample(guiApps: guiApps(), forDisplay: isUIVisible)
+        // In the background, sampling runs at utility priority to save energy. On a very busy Mac that can wait
+        // many seconds for its turn, so while someone is looking it runs at the priority of their request.
+        let apps = guiApps(), forDisplay = isUIVisible
+        let snapshot = await Task(priority: forDisplay ? .userInitiated : .utility) { [sampler] in
+            await sampler.sample(guiApps: apps, forDisplay: forDisplay)
+        }.value
         // A baseline has no rates yet, so the next tick scans again for real figures.
         lastFullScan = snapshot.isBaseline ? nil : .now
         latest = snapshot
         updateConnections()
-        updateMenuBar(cpu: snapshot.system.cpu.total, memoryFraction: snapshot.system.memory.usedFraction)
         if !snapshot.isBaseline {
+            updateMenuBar(cpu: snapshot.system.cpu.total, memoryFraction: snapshot.system.memory.usedFraction)
             lastEnergy = snapshot.apps.reduce(0) { $0 + $1.energyRate }
             lastPower = snapshot.system.power
             appendLive(date: snapshot.date, system: snapshot.system)
             appendAppLive(snapshot)
         }
-        if isUIVisible || self.snapshot.date == .distantPast { publish(snapshot) }
         guard !snapshot.isBaseline else { return }
+        if isUIVisible || self.snapshot.date == .distantPast { publish(snapshot) }
 
         let alerts = evaluator.evaluate(apps: snapshot.apps, pressure: snapshot.system.memory.pressure,
                                         disk: snapshot.system.disk, at: snapshot.date, rules: settings.alertRules)

@@ -224,6 +224,25 @@ import Testing
         #expect(AlertEvaluator.cpuDetail(248, minutes: 8, cores: 10) == "248% for 8 min, like 2.5 of this Mac's 10 cores.")
     }
 
+    @Test func namesStartupScripts() {
+        let file = URL(fileURLWithPath: "/Library/LaunchAgents/com.example.backup.plist")
+        func item(_ arguments: [String]) -> StartupItem {
+            StartupItemScanner.item(from: ["Label": "com.example.backup", "ProgramArguments": arguments], file: file, scope: .user)
+        }
+        #expect(item(["/bin/bash", "/opt/example/backup.sh"]).displayName == "backup.sh")
+        #expect(item(["/bin/bash", "-c", "do something"]).displayName == "com.example.backup")
+        // Another running bash isn't this item.
+        #expect(item(["/bin/bash", "/opt/example/backup.sh"]).identifyingProgram == nil)
+        #expect(item(["/opt/example/helper"]).identifyingProgram == "/opt/example/helper")
+        #expect(item(["/opt/example/helper"]).displayName == "helper")
+    }
+
+    @Test func keepsPowerAxesShort() {
+        #expect(PulseFormat.powerTick(0) == "0 W")
+        #expect(PulseFormat.powerTick(10) == "10 W")
+        #expect(PulseFormat.powerTick(2.5) == PulseFormat.power(2.5))
+    }
+
     @Test func roundsDiskSpace() {
         let gigabyte: UInt64 = 1_073_741_824
         #expect(PulseFormat.space(142 * gigabyte + gigabyte / 3) == "142 GB")

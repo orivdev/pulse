@@ -45,6 +45,11 @@ public enum PulseFormat {
         return watts.formatted(.number.precision(.fractionLength(1))) + " W"
     }
 
+    /// For chart axes: "10 W" rather than "10.0 W".
+    public static func powerTick(_ watts: Double) -> String {
+        watts > 0 && watts == watts.rounded() ? "\(Int(watts)) W" : power(watts)
+    }
+
     /// Energy in watt-hours: "850 mWh", "12.4 Wh", "1.2 kWh".
     public static func energy(_ wattHours: Double) -> String {
         if wattHours <= 0.0005 { return "0 Wh" }

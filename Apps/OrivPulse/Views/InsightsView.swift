@@ -6,7 +6,9 @@ import SwiftUI
 /// Insights: what's actually costly and what to do about it. Honest advice; no "RAM cleaning".
 struct InsightsView: View {
     @Environment(PulseModel.self) private var model
-    @State private var startupItems: [StartupItem] = []
+    /// `nil` until the first look, so a list still loading doesn't claim there's nothing.
+    @State private var startupItems: [StartupItem]?
+    @State private var showsOnlyRunning = false
 
     var body: some View {
         let system = model.snapshot.system
@@ -22,8 +24,12 @@ struct InsightsView: View {
                 PulseCard {
                     VStack(alignment: .leading, spacing: PulseSpacing.medium) {
                         SectionHeader("Memory") {
-                            StatusBadge(StatusLevel(pressure: system.memory.pressure),
-                                        text: "Pressure \(system.memory.pressure.label.lowercased())")
+                            let text = "Pressure \(system.memory.pressure.label.lowercased())"
+                            if system.memory.pressure == .normal {
+                                Text(text).font(PulseType.caption).foregroundStyle(.secondary)
+                            } else {
+                                StatusBadge(StatusLevel(pressure: system.memory.pressure), text: text)
+                            }
                         }
                         Text(memoryAdvice(system.memory))
                             .font(PulseType.detail)
@@ -35,23 +41,7 @@ struct InsightsView: View {
                     }
                 }
 
-                PulseCard {
-                    VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                        SectionHeader("Starts automatically",
-                                      subtitle: "Launch agents and daemons installed on this Mac. Remove one by uninstalling its app, or turn it off under Login Items ▸ Allow in the Background.") {
-                            Button("Open Login Items…") { LoginItem.openSystemSettings() }
-                        }
-                        if startupItems.isEmpty {
-                            Text("No launch agents or daemons found.").font(PulseType.detail).foregroundStyle(.secondary)
-                        } else {
-                            let running = Dictionary(model.snapshot.processes.compactMap { process in process.path.map { ($0, process) } },
-                                                     uniquingKeysWith: { first, _ in first })
-                            ForEach(startupItems) { item in
-                                StartupRow(item: item, running: item.program.flatMap { running[$0] })
-                            }
-                        }
-                    }
-                }
+                PulseCard { startup }
             }
             .padding(PulseSpacing.xl)
             .frame(maxWidth: PulseLayout.contentMaxWidth, alignment: .leading)
@@ -60,6 +50,39 @@ struct InsightsView: View {
         .navigationTitle("Insights")
         .task {
             startupItems = await Task.detached { StartupItemScanner.scan() }.value
+        }
+    }
+
+    @ViewBuilder private var startup: some View {
+        let running = Dictionary(model.snapshot.processes.compactMap { process in process.path.map { ($0, process) } },
+                                 uniquingKeysWith: { first, _ in first })
+        let items = startupItems ?? []
+        let active = items.filter { $0.identifyingProgram.map { running[$0] != nil } ?? false }
+        VStack(alignment: .leading, spacing: PulseSpacing.medium) {
+            SectionHeader("Starts automatically",
+                          subtitle: "Background helpers that apps installed. Turn them off in System Settings ▸ Login Items.") {
+                HStack(spacing: PulseSpacing.small) {
+                    if !items.isEmpty {
+                        Picker("Show", selection: $showsOnlyRunning) {
+                            Text("All (\(items.count))").tag(false)
+                            Text("Running (\(active.count))").tag(true)
+                        }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    }
+                    Button("Open Login Items…") { LoginItem.openSystemSettings() }.fixedSize()
+                }
+            }
+            if startupItems == nil {
+                Text("Looking for startup items…").font(PulseType.detail).foregroundStyle(.secondary)
+            } else if items.isEmpty {
+                Text("No launch agents or daemons found.").font(PulseType.detail).foregroundStyle(.secondary)
+            } else if showsOnlyRunning, active.isEmpty {
+                Text("None of them is running right now.").font(PulseType.detail).foregroundStyle(.secondary)
+            } else {
+                ForEach(showsOnlyRunning ? active : items) { item in
+                    StartupRow(item: item, running: item.identifyingProgram.flatMap { running[$0] })
+                }
+            }
         }
     }
 
@@ -89,9 +112,15 @@ private struct StartupRow: View {
             }
             Spacer()
             if let running {
-                Text("\(PulseFormat.percent(running.cpuPercent)) · \(running.isAccessible ? PulseFormat.bytes(running.memoryBytes) : "—")")
-                    .font(PulseType.metricInline).foregroundStyle(.secondary)
-                StatusBadge(.normal, text: "Running")
+                if running.isAccessible {
+                    Text("\(PulseFormat.percent(running.cpuPercent)) · \(PulseFormat.bytes(running.memoryBytes))")
+                        .font(PulseType.metricInline).foregroundStyle(.secondary)
+                }
+                HStack(spacing: PulseSpacing.xs) {
+                    Circle().fill(StatusLevel.normal.color).frame(width: 6, height: 6)
+                    Text("Running").font(PulseType.caption).foregroundStyle(.secondary)
+                }
+                .fixedSize()
             }
             Button("Show", systemImage: "folder") {
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: item.plistPath)])

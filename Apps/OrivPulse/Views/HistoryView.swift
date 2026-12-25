@@ -72,7 +72,8 @@ struct HistoryView: View {
                                     measured ? point.power.map { TimelinePoint(date: point.date, value: $0, peak: point.powerMax) }
                                              : TimelinePoint(date: point.date, value: point.appPower)
                                 }, kind: .energy, domain: interval.start...interval.end,
-                                selection: $selection) { PulseFormat.power($0) }
+                                selection: $selection,
+                                axisFormat: PulseFormat.powerTick) { PulseFormat.power($0) }
                                     .frame(height: 132)
                             }
                         }
@@ -110,6 +111,9 @@ struct HistoryView: View {
         }
         .isNarrower(than: PulseLayout.compactBreakpoint, $isNarrow)
         .navigationTitle("History")
+        #if DEBUG
+        .onChange(of: model.selectsForCapture) { _, isOn in selection = isOn ? system.max { $0.cpuMax < $1.cpuMax }?.date : nil }
+        #endif
         .navigationSubtitle("Stored only on this Mac")
         .toolbar {
             ToolbarItem {
@@ -228,7 +232,9 @@ private struct SummaryStrip: View {
             SummaryMetricTile("Average CPU", value: minutes == 0 ? "—" : PulseFormat.percent(average), subtitle: "Across \(range.title.lowercased())")
             if let peak {
                 Button { select(peak.date) } label: {
-                    SummaryMetricTile("Peak CPU →", value: PulseFormat.percent(peak.cpuMax), subtitle: range.moment(peak.date), emphasized: true)
+                    SummaryMetricTile("Peak CPU →", value: PulseFormat.percent(peak.cpuMax), subtitle: isNarrow && range.isHourly
+                                          ? peak.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+                                          : range.moment(peak.date), emphasized: true)
                 }
                 .buttonStyle(.plain)
                 .help("See which apps were busy at the peak")

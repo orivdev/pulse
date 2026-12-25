@@ -239,7 +239,7 @@ public struct SummaryMetricTile: View {
                 Text(subtitle)
                     .font(PulseType.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(1).minimumScaleFactor(0.8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -344,13 +344,19 @@ public struct Sparkline: View {
     // several places at once, and a path costs a fraction of a chart's layout.
     public var body: some View {
         let top = max(maximum ?? (values.max() ?? 1), 0.0001)
-        ZStack {
-            SparklineShape(values: values, maximum: top, closed: true)
-                .fill(LinearGradient(colors: [color.opacity(0.28), color.opacity(0.02)],
-                                     startPoint: .top, endPoint: .bottom))
-            SparklineShape(values: values, maximum: top, closed: false)
-                .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        ZStack(alignment: .bottom) {
+            // One reading isn't a trend: show an empty track rather than a flat line.
+            if values.count < 2 {
+                Capsule().fill(.quaternary).frame(height: 2)
+            } else {
+                SparklineShape(values: values, maximum: top, closed: true)
+                    .fill(LinearGradient(colors: [color.opacity(0.28), color.opacity(0.02)],
+                                         startPoint: .top, endPoint: .bottom))
+                SparklineShape(values: values, maximum: top, closed: false)
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            }
         }
+        .frame(maxHeight: .infinity, alignment: .bottom)
         .accessibilityHidden(true)
     }
 }
@@ -415,6 +421,8 @@ public struct MetricTile<Footer: View>: View {
                     Spacer(minLength: 0)
                     if let status, status != .normal { StatusBadge(status, text: statusText) }
                 }
+                // The badge is taller than the text; a fixed height keeps the tiles in a row aligned.
+                .frame(height: 18)
                 MetricValue(value)
                 Text(detail)
                     .font(PulseType.detail)
@@ -469,6 +477,7 @@ public struct TimelineChart: View {
     let yMaximum: Double
     let yAxisValues: [Double]?
     let format: (Double) -> String
+    let axisFormat: (Double) -> String
     @Binding var selection: Date?
     private let segmented: [(index: Int, point: TimelinePoint)]
     private let gaps: [ClosedRange<Date>]
@@ -476,12 +485,14 @@ public struct TimelineChart: View {
 
     public init(points: [TimelinePoint], kind: MetricKind, domain: ClosedRange<Date>, yMaximum: Double? = nil,
                 yAxisValues: [Double]? = nil,
-                selection: Binding<Date?> = .constant(nil), format: @escaping (Double) -> String) {
+                selection: Binding<Date?> = .constant(nil), axisFormat: ((Double) -> String)? = nil,
+                format: @escaping (Double) -> String) {
         self.points = points
         self.kind = kind
         self.domain = domain
         self.yAxisValues = yAxisValues
         self.format = format
+        self.axisFormat = axisFormat ?? format
         self.yMaximum = max(yMaximum ?? (points.map(\.value).max() ?? 1) * 1.15, 0.0001)
         _selection = selection
         (segmented, gaps) = Self.analyse(points, domain: domain)
@@ -586,12 +597,12 @@ public struct TimelineChart: View {
             if let yAxisValues {
                 AxisMarks(position: .leading, values: yAxisValues) { value in
                     AxisGridLine()
-                    AxisValueLabel { if let number = value.as(Double.self) { Text(format(number)) } }
+                    AxisValueLabel { if let number = value.as(Double.self) { Text(axisFormat(number)) } }
                 }
             } else {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
                     AxisGridLine()
-                    AxisValueLabel { if let number = value.as(Double.self) { Text(format(number)) } }
+                    AxisValueLabel { if let number = value.as(Double.self) { Text(axisFormat(number)) } }
                 }
             }
         }
@@ -610,8 +621,9 @@ public struct GapLegend: View {
                 .fill(.quaternary)
                 .strokeBorder(.separator, lineWidth: PulseOutline.hairline)
                 .frame(width: 9, height: 9)
-            Text("Not recorded").font(PulseType.caption).foregroundStyle(.secondary)
+            Text("Not recorded").font(PulseType.caption).foregroundStyle(.secondary).lineLimit(1)
         }
+        .fixedSize()
         .help("Your Mac was asleep, or Pulse wasn't running or was paused.")
     }
 }

@@ -29,7 +29,7 @@ enum KindFilter: String, CaseIterable, Identifiable {
 struct AppsView: View {
     @Environment(PulseModel.self) private var model
     @State private var search = ""
-    @AppStorage("appsColumns") private var columns = StoredColumns<AppSample>()
+    @State private var columns: TableColumnCustomization<AppSample> = StoredColumns.load("appsColumns")
 
     private var rows: [AppSample] {
         model.snapshot.apps
@@ -42,7 +42,7 @@ struct AppsView: View {
         @Bindable var model = model
         let rows = rows
         let selection = model.selectedAppKey
-        Table(rows, selection: $model.selectedAppKey, sortOrder: $model.appSortOrder, columnCustomization: $columns.value) {
+        Table(rows, selection: $model.selectedAppKey, sortOrder: $model.appSortOrder, columnCustomization: $columns) {
             TableColumn("Name", value: \.name) { app in
                 HStack(spacing: PulseSpacing.small) {
                     AppIconView(bundlePath: app.bundlePath, kind: app.kind)
@@ -112,6 +112,7 @@ struct AppsView: View {
         .onDeleteCommand {
             if let key = selection, let app = model.app(forKey: key), app.isControllable { model.requestQuit(.app(app)) }
         }
+        .onChange(of: columns) { StoredColumns.save(columns, "appsColumns") }
         .searchable(text: $search, placement: .toolbar, prompt: "Search apps")
         .navigationTitle("Activity")
         .navigationSubtitle("\(rows.count) \(model.appFilter == .apps ? "apps open" : "running")")
@@ -169,20 +170,26 @@ struct QuietValue: View {
     }
 }
 
-/// Table column choices, saved in UserDefaults.
-struct StoredColumns<Row: Identifiable>: RawRepresentable {
-    var value = TableColumnCustomization<Row>()
-
-    init() {}
-
-    init?(rawValue: String) {
-        guard let data = rawValue.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(TableColumnCustomization<Row>.self, from: data) else { return nil }
-        value = decoded
+/// Which table columns are shown and in what order, saved in UserDefaults. Widths aren't: ones chosen in a
+/// large window would push the last columns out of a small one.
+enum StoredColumns {
+    static func load<Row: Identifiable>(_ key: String) -> TableColumnCustomization<Row> {
+        guard let text = UserDefaults.standard.string(forKey: key),
+              let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
+              let data = try? JSONSerialization.data(withJSONObject: withoutWidths(object)),
+              let columns = try? JSONDecoder().decode(TableColumnCustomization<Row>.self, from: data) else { return .init() }
+        return columns
     }
 
-    var rawValue: String {
-        (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    static func save<Row: Identifiable>(_ columns: TableColumnCustomization<Row>, _ key: String) {
+        guard let data = try? JSONEncoder().encode(columns) else { return }
+        UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: key)
+    }
+
+    private static func withoutWidths(_ object: Any) -> Any {
+        if let list = object as? [Any] { return list.map(withoutWidths) }
+        guard let fields = object as? [String: Any] else { return object }
+        return fields.filter { $0.key != "currentWidth" }.mapValues(withoutWidths)
     }
 }
 
@@ -282,13 +289,12 @@ struct AppDetailView: View {
 
     private var historySection: some View {
         VStack(alignment: .leading, spacing: PulseSpacing.small) {
-            HStack {
-                Text("Usage").font(PulseType.headline)
-                Spacer()
+            HStack(spacing: PulseSpacing.small) {
                 Picker("Metric", selection: $metric) {
                     ForEach(RankMetric.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
+                Spacer(minLength: 0)
                 Picker("Range", selection: $span) {
                     ForEach(HistoryRange.allCases) { Text($0.title).tag($0) }
                 }

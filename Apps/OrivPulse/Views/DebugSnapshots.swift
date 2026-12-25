@@ -18,7 +18,7 @@ enum DebugSnapshots {
             // Park the window off-screen (it still renders) so the person at the Mac isn't disturbed.
             for attempt in 0..<40 {
                 if let window = mainWindow() {
-                    park(window, size: NSSize(width: 1280, height: 820))
+                    park(window, size: windowSize)
                 } else if attempt == 8 {
                     model.openWindowAction?(WindowID.main) // macOS doesn't open it when launched from a script
                 }
@@ -50,11 +50,19 @@ enum DebugSnapshots {
                             .max { $0.memoryBytes < $1.memoryBytes }?.key
                     }
                     if name == "storage", model.storage.lastScan == nil {
+                        try? await Task.sleep(for: .seconds(1))
+                        capture(window, to: folder.appending(path: "storage-start-\(suffix).png"))
                         model.storage.scan()
                         while model.storage.isScanning { try? await Task.sleep(for: .milliseconds(200)) }
                     }
                     try? await Task.sleep(for: .seconds(2))
                     capture(window, to: folder.appending(path: "\(name)-\(suffix).png"))
+                    if ["processes", "history", "storage"].contains(name) {
+                        model.selectsForCapture = true
+                        try? await Task.sleep(for: .seconds(2))
+                        capture(window, to: folder.appending(path: "\(name)-selected-\(suffix).png"))
+                        model.selectsForCapture = false
+                    }
                 }
                 render(MenuBarPanel().environment(model).environment(model.settings), width: PulseLayout.menuBarPanelWidth, appearance: appearance,
                        to: folder.appending(path: "menubar-\(suffix).png"))
@@ -82,6 +90,14 @@ enum DebugSnapshots {
             NSApp.appearance = nil
             model.quitPulse()
         }
+    }
+
+    /// `--window 900x600` captures at another size.
+    private static var windowSize: NSSize {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--window"), index + 1 < arguments.count else { return NSSize(width: 1280, height: 820) }
+        let parts = arguments[index + 1].split(separator: "x").compactMap { Double($0) }
+        return parts.count == 2 ? NSSize(width: parts[0], height: parts[1]) : NSSize(width: 1280, height: 820)
     }
 
     private static func mainWindow() -> NSWindow? {

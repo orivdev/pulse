@@ -22,7 +22,7 @@ struct ProcessesView: View {
     @State private var selection = Set<ProcessKey>()
     @State private var sortOrder = [KeyPathComparator(\ProcessSample.cpuPercent, order: .reverse)]
 
-    @AppStorage("processesColumns") private var columns = StoredColumns<ProcessSample>()
+    @State private var columns: TableColumnCustomization<ProcessSample> = StoredColumns.load("processesColumns")
 
     private var rows: [ProcessSample] {
         let currentUID = getuid()
@@ -66,14 +66,14 @@ struct ProcessesView: View {
             }
             .help(process.path ?? process.name)
         }
-        .width(min: 160, ideal: 220)
+        .width(min: 160, ideal: 200)
         .customizationID("name")
         .disabledCustomizationBehavior(.visibility)
         TableColumn("Details", value: \.activityDescription) { process in
             Text(process.activityDescription).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 .help(process.workingDirectory ?? process.activityDescription)
         }
-        .width(min: 80, ideal: 200)
+        .width(min: 80, ideal: 150)
         .customizationID("details")
     }
 
@@ -116,7 +116,7 @@ struct ProcessesView: View {
         TableColumn("App", value: \.appName) { process in
             Text(process.appName).foregroundStyle(.secondary).lineLimit(1)
         }
-        .width(min: 100, ideal: 150)
+        .width(min: 90, ideal: 130)
         .customizationID("app")
     }
 
@@ -141,7 +141,7 @@ struct ProcessesView: View {
         @Bindable var model = model
         let rows = rows
         let hidden = model.snapshot.processes.reduce(0) { $0 + ($1.isAccessible ? 0 : 1) }
-        Table(rows, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columns.value) {
+        Table(rows, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columns) {
             nameColumns
             usageColumns
             aboutColumns
@@ -161,8 +161,14 @@ struct ProcessesView: View {
             let chosen = selectedProcesses.filter { $0.restriction == .none }
             if !chosen.isEmpty { model.requestQuit(.processes(chosen)) }
         }
+        .onChange(of: columns) { StoredColumns.save(columns, "processesColumns") }
         .searchable(text: $model.processSearch, placement: .toolbar, prompt: "Search name, app, folder or PID")
         .navigationTitle("Activity")
+        #if DEBUG
+        .onChange(of: model.selectsForCapture) { _, isOn in
+            selection = isOn ? Set(model.snapshot.processes.filter { $0.restriction == .none }.max { $0.cpuPercent < $1.cpuPercent }.map { [$0.key] } ?? []) : []
+        }
+        #endif
         // macOS hides other users' usage without an admin helper; say so quietly, with the lock icons as detail.
         .navigationSubtitle(hidden > 0 ? "\(rows.count) processes · \(hidden) hidden by macOS" : "\(rows.count) processes")
         .toolbar {

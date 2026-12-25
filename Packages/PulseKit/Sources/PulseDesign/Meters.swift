@@ -102,22 +102,33 @@ public struct MemoryCompositionBar: View {
         VStack(alignment: .leading, spacing: PulseSpacing.small) {
             SegmentedBar(segments: parts.map(\.0), total: Double(max(memory.total, 1)), height: height)
             if showsLegend {
-                HStack(spacing: PulseSpacing.medium) {
-                    ForEach(parts, id: \.0.id) { segment, title in
-                        HStack(spacing: PulseSpacing.xs) {
-                            Circle().fill(segment.color).frame(width: 8, height: 8)
-                            Text("\(title) \(PulseFormat.bytes(segment.value))").font(PulseType.caption).monospacedDigit()
-                        }
-                        .accessibilityElement(children: .combine)
+                // Swap moves to its own line when the row is too narrow, such as in the smallest window.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: PulseSpacing.medium) { legend; Spacer(minLength: 0); swap }
+                    VStack(alignment: .leading, spacing: PulseSpacing.xs) {
+                        HStack(spacing: PulseSpacing.medium) { legend }
+                        swap
                     }
-                    Spacer(minLength: 0)
-                    Text("Swap \(PulseFormat.bytes(memory.swapUsed))").font(PulseType.caption).foregroundStyle(.secondary)
                 }
             }
         }
         .accessibilityElement(children: showsLegend ? .contain : .ignore)
         .accessibilityLabel("Memory breakdown")
         .accessibilityValue(parts.map { "\($0.1) \(PulseFormat.bytes($0.0.value))" }.joined(separator: ", "))
+    }
+
+    private var legend: some View {
+        ForEach(parts, id: \.0.id) { segment, title in
+            HStack(spacing: PulseSpacing.xs) {
+                Circle().fill(segment.color).frame(width: 8, height: 8)
+                Text("\(title) \(PulseFormat.bytes(segment.value))").font(PulseType.caption).monospacedDigit().lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private var swap: some View {
+        Text("Swap \(PulseFormat.bytes(memory.swapUsed))").font(PulseType.caption).foregroundStyle(.secondary).lineLimit(1)
     }
 }
 

@@ -2,6 +2,20 @@
 
 Each version's section is what the update window shows and what its GitHub release says.
 
+## 1.3.0 (unreleased)
+
+A clearer design on every screen, with the same features.
+
+- **Overview says what's wrong and what to do.** Its headline follows the notices below it, and each notice has a button for the next step. The headline, the sidebar badge, the menu bar and the widget now agree.
+- **History explains peaks.** Click Peak CPU to see which apps were busy at that moment. The memory scale ends at your Mac's own total, and unrecorded time is labelled. Power is one click away instead of always repeated.
+- **Processes starts simpler.** It shows name, details, CPU, memory and app. Threads, PID and user are in the table's column menu. The process inspector now matches the one for apps, and only opens when something is selected.
+- **Storage shows what's big.** Rows have size bars and app names, you can select a whole group of caches at once, and scanning shows what it's doing.
+- **Power puts battery health beside your apps**, instead of at the bottom of the page.
+- **The menu bar panel fits.** Nothing is cut off, and problems come first.
+- **The widget answers "is my Mac OK?"** with a short status line.
+- **Works in small windows.** Cards stack, tables drop secondary columns, and inspectors stay closed until you ask.
+- **Fixed:** for a moment after opening, Pulse showed 0% everywhere and said everything looked normal. It now waits for a real reading, and gets one sooner on a very busy Mac.
+
 ## 1.2.0 (unreleased)
 
 - **7 and 30 days.** History, Power and each app's usage chart now cover 7 and 30 days in hourly summaries, using what Pulse has recorded since you installed it. Click an hour to see which apps were busy in it, and export long ranges as CSV or JSON.

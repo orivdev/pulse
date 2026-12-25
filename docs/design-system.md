@@ -2,7 +2,7 @@
 
 Pulse follows Apple's Human Interface Guidelines for macOS 26 (Liquid Glass) and shares Oriv Browser's token scale through OrivKit (`OrivDesign`) so both apps feel like one family. Tokens and shared SwiftUI components live in `Packages/PulseKit/Sources/PulseDesign`. In Debug builds, **Help ▸ Design Gallery** shows every component.
 
-Items planned for 1.3 and demonstrated in [docs/design/1.3/mocks/index.html](design/1.3/mocks/index.html) that are not yet wired into app screens are explicitly marked **Proposed**.
+The 1.3 mocks are in [docs/design/1.3/mocks/index.html](design/1.3/mocks/index.html). Ideas that aren't built are marked **Proposed**.
 
 ---
 
@@ -24,7 +24,7 @@ Items planned for 1.3 and demonstrated in [docs/design/1.3/mocks/index.html](des
 3. **Never stack glass on glass.**
    - Inside `MenuBarPanel` (which already sits on the system glass popover), use `.borderedProminent` tinted with `PulseColor.brand` and `.bordered` — never `.glass` or `.glassProminent`.
    - When a floating `SelectionActionBar` is visible at the bottom of a window (`model.hasFloatingBar == true`), `ToastView` lifts `52 pt` above it so two glass capsules never overlap.
-4. **Tint only to carry meaning.** Prominent brand tint (`PulseColor.brand`) is reserved for the single primary action per surface (`Open Oriv Pulse`, `Get Started`, `Resume`, `Scan Caches & Developer Files` [Proposed]). Destructive actions use the system destructive role.
+4. **Tint only to carry meaning.** Prominent brand tint (`PulseColor.brand`) is reserved for the single primary action per surface (`Open Oriv Pulse`, `Get Started`, `Resume`, `Scan Caches and Developer Files`, `Move to Trash…`). Destructive actions use the system destructive role.
 5. **Accessibility fallbacks.** Under Reduce Transparency or Increase Contrast, `pulseGlass` switches to a solid `windowBackgroundColor` surface with `PulseOutline.enhanced` (`1 pt`) border. Reduce Motion replaces sliding transitions with cross-fades (`PulseMotion.navigation(reduceMotion:)`).
 
 ---
@@ -41,7 +41,7 @@ Shared Oriv scale tokens (`PulseSpacing`, `PulseRadius`, `PulseMotion`, `PulseOu
 | `xs` | 4 pt | Icon-to-label gap, badge vertical padding, row vertical padding |
 | `small` | 8 pt | Intra-card control spacing, table cell icon-to-text gap, grid cell gutter |
 | `medium` | 12 pt | Card-to-card horizontal gap, header-to-body gap inside cards, stat tile padding |
-| `large` | 16 pt | Standard `PulseCard` inner padding; vertical stack gap between related cards **(Proposed for screen stacks)** |
+| `large` | 16 pt | Standard `PulseCard` inner padding; vertical stack gap between related cards |
 | `larger` | 20 pt | Medium section separation |
 | `xl` | 24 pt | Scroll view page padding, major section breaks, floating bar bottom inset |
 | `xxl` | 32 pt | Onboarding sheet padding |
@@ -145,23 +145,23 @@ All numeric readouts apply `.monospacedDigit()` so live ticks never cause horizo
 ### Surfaces & Chrome
 - **`PulseCard`**: Solid `.background.secondary`, `PulseRadius.card` (`14 pt`) continuous corners, `.separator` stroke (`hairline`, `enhanced` under Increase Contrast).
 - **`pulseGlass(in:interactive:)`**: Liquid Glass floating overlay (`.regular.interactive()` or `.regular`), falling back to solid `windowBackgroundColor` + `enhanced` stroke under Reduce Transparency or Increase Contrast.
-- **`NoticeBanner`** *(new in `PulseDesign`; screen adoption Proposed)*: Inline tinted callout (`calm`, `elevated`, `critical`) with leading symbol, title + detail, and trailing action buttons. Used for Needs-attention items, Monitoring-paused (`calm` + `Resume`), and macOS-paused-Pulse (`elevated` + `View in History` + `Dismiss`).
-  - **Proposed:** The Overview headline follows the banners: it counts them, takes the most serious one's colour, and never reads `Everything looks normal` while one is shown. The Insights badge shows the same count.
-  - **Proposed:** Each banner names the cause and the most useful next step with its number (`Quitting Xcode would free the most: 4.86 GB`).
+- **`NoticeBanner`**: Inline tinted callout (`calm`, `elevated`, `critical`) with leading symbol, title + detail, and trailing action buttons. Used for Needs-attention items, Monitoring-paused (`calm` + `Resume`), and macOS-paused-Pulse (`elevated` + `View in History` + `Dismiss`).
+  - The Overview headline follows the banners: it counts them, takes the most serious one's colour, and never reads `Everything looks normal` while one is shown. The Insights badge shows the same count.
+  - Each banner names the cause and the most useful next step with its number (`Quitting Xcode would free the most: 4.86 GB`).
 
 ### Data Display
 - **`MetricTile`**: Header (metric symbol + `sectionLabel` + optional non-normal `StatusBadge`), `MetricValue` (`26 pt`), 1-line `detail`, and uniform `28 pt` footer (`Sparkline`, `MemoryCompositionBar`, or `UsageBar`).
-  - *States:* Healthy (no badge), Elevated/Critical (trailing `StatusBadge`), First reading (`"—"` value, quiet placeholder footer — **Proposed**), Monitoring paused (muted opacity `0.72` — **Proposed**).
-- **`SummaryMetricTile`** *(new in `PulseDesign`; Power & History adoption Proposed)*: Compact framed KPI card (`sectionLabel`, `metricMedium` value, optional caption; optional interactive border tint for clickable jump-to-peak KPIs).
+  - *States:* Healthy (no badge), Elevated/Critical (trailing `StatusBadge`), First reading (`"—"` value, quiet placeholder footer), Monitoring paused (muted opacity `0.72`).
+- **`SummaryMetricTile`**: Compact framed KPI card (`sectionLabel`, `metricMedium` value, optional caption; optional interactive border tint for clickable jump-to-peak KPIs).
 - **`StatusBadge`**: Tinted capsule (`12%` Light / `14%` Dark, `1 pt` border under Increase Contrast) with hierarchical SF Symbol + label. **Rule:** omit `.normal` badges on healthy tiles, cards and running lists; reserve `StatusBadge` for `.elevated` and `.critical` (or explicit single-row status checks).
 - **`UsageBar`**: Zero-`GeometryReader` capsule bar using `.scaleEffect(x:y:anchor:)`, safe inside 600+ table rows.
-- **`SegmentedBar` & `MemoryCompositionBar`**: Single-pass `ProportionalLayout` bar with 4 distinct tonal segments (`App`, `Wired`, `Compressed`, `Cached files`). **Proposed:** wrapping legend layout at widths `< 640 pt` so Swap and segments never clip at `900 × 600`.
-- **`Sparkline`**: Dual `Shape` path (area gradient + 1.5 pt stroke) with `Sparkline.scale(for:floor:ceiling:)` so low loads stay legible. **Proposed:** when `< 2` samples exist, render a subtle baseline track instead of a flat high line.
+- **`SegmentedBar` & `MemoryCompositionBar`**: Single-pass `ProportionalLayout` bar with 4 distinct tonal segments (`App`, `Wired`, `Compressed`, `Cached files`). The legend puts Swap on its own line when the row is too narrow.
+- **`Sparkline`**: Dual `Shape` path (area gradient + 1.5 pt stroke) with `Sparkline.scale(for:floor:ceiling:)` so low loads stay legible. With fewer than 2 samples it draws a quiet baseline instead of a flat high line.
 - **`CoreClusterView`**: Proportional `Efficiency` (0.6 opacity) and `Performance` (1.0 opacity) vertical bar clusters with per-core tooltips and zero tick animation.
 - **`GaugeRing`**: Retained in `PulseDesign` / Design Gallery for reference; not used in the app.
 
 ### Lists & Actions
-- **`AppRankingList` / `AppRankingRow`** *(screen refinements Proposed)*: Shared ranked-app row across Overview, Power and Insights.
+- **`AppRankingList` / `AppRankingRow`**: Shared ranked-app row across Overview, Power and Insights.
   - Numbers align **flush right** when idle (no invisible reserved Quit column).
   - On pointer hover or keyboard focus, the trailing secondary metric swaps cleanly for a compact `Quit…` button.
   - Clicking any row navigates to Activity with that app selected in the inspector.
@@ -172,11 +172,11 @@ All numeric readouts apply `.monospacedDigit()` so live ticks never cause horizo
 ## 7. Charts (`TimelineChart`)
 
 - **Honest gaps:** `TimelineChart.analyse(_:domain:)` runs once on init (never per hover frame), splitting series whenever consecutive points are `> 3×` the median interval and shading unrecorded stretches with `RectangleMark(.quaternary.opacity(0.35))`.
-- **Gap key:** Pass `showsGapLegend: true` *(added in `PulseDesign`; History/Power adoption Proposed)* so a subtle swatch (`Asleep or paused`) explains shaded bands without requiring a hover tooltip.
-- **Explicit Y-axis ticks:** Pass `yAxisValues:` *(added in `PulseDesign`; History/Power adoption Proposed)*:
+- **Gap key:** Put `GapLegend` in the chart card's header, so a small swatch (`Not recorded`) explains the shaded bands. Pulse can't tell sleep from not running, so the label doesn't guess.
+- **Explicit Y-axis ticks:** Pass `yAxisValues:`:
   - CPU: `[0, 50, 100]` (`0%`, `50%`, `100%`)
   - Memory: exact hardware RAM quarters (`[0, 4, 8, 12, 16]` on 16 GB, `[0, 8, 16, 24, 32]` on 32 GB) — never stopping at `15 GB`.
-  - Power: clean whole-watt intervals (`0 W`, `10 W`, `20 W`).
+  - Power: `axisFormat: PulseFormat.powerTick`, for whole-watt labels (`0 W`, `10 W`, `20 W`).
 - **X-axis edge safety:** Labels within `7%` of the trailing domain bound are suppressed so they never clip.
 - **No layout bounce:** Clicking a chart point updates the docked `.inspector` (`MomentInspector`), never inserting an inline card mid-scroll.
 - **Day-1 fallback:** When `< 90` minutes of history exist, default to `1h` so charts show a curve rather than a sliver.
@@ -187,8 +187,8 @@ All numeric readouts apply `.monospacedDigit()` so live ticks never cause horizo
 
 - **Column budget:** Default visible columns must fit comfortably beside a `340 pt` inspector at `1280 × 820` **and** fit without an inspector at `900 × 600` (`710 pt` detail width):
   - **Activity ▸ Apps (5 default columns):** `Name`, `CPU` (bar + `%`), `Memory`, `Power`, `Processes`. Hidden by default via `TableColumnCustomization`: `Threads`, `Disk`, `Type`.
-  - **Activity ▸ Processes (5 default columns — Proposed, down from 8):** `Name`, `Details`, `CPU`, `Memory`, `App`. Hidden by default via `TableColumnCustomization`: `Threads`, `PID`, `User`, `Power`, `Disk`.
-  - **History ▸ Top apps (Proposed responsive columns):** Full 8 columns above `760 pt`; compact 5 columns (`App`, `CPU time`, `Peak CPU`, `Peak memory`, `Energy`) below `760 pt` or when Moment Inspector is open.
+  - **Activity ▸ Processes (5 default columns):** `Name`, `Details`, `CPU`, `Memory`, `App`. Hidden by default via `TableColumnCustomization`: `Threads`, `PID`, `User`, `Power`, `Disk`.
+  - **History ▸ Top apps (responsive columns):** Full 8 columns above `780 pt`; compact 5 columns (`App`, `CPU time`, `Peak CPU`, `Peak memory`, `Energy`) below `780 pt` or when Moment Inspector is open.
 - **Icons:** Every app and process row uses `AppIconView` (native `.app` icon cached at 2× per appearance, or a matching squircle fallback badge with `terminal.fill` / `gearshape.2.fill`) so text baselines align uniformly.
 - **Zero-noise formatting:** Use `QuietValue` for negligible Power, Disk and idle Process values.
 - **PIDs:** Never use locale thousand separators (`String(pid)`, never `"\(pid)"` interpolation with number formatting).
@@ -197,24 +197,24 @@ All numeric readouts apply `.monospacedDigit()` so live ticks never cause horizo
 
 ## 9. Inspectors
 
-All three inspectors (`AppDetailView`, `ProcessDetailView`, `MomentInspector`) use native `.inspector` and share one visual grammar **(unification Proposed for Process & Moment)**:
+All three inspectors (`AppDetailView`, `ProcessDetailView`, `MomentInspector`) use native `.inspector` and share one visual grammar:
 
 1. **Header:** `44 pt` icon (where applicable), title (`PulseType.title`), secondary metadata (bundle ID / parent app / recorded hour), and inline action row (`Quit…`, Finder, Mute / `Show App` / `Clear`).
-2. **Stat tile grid:** Neutral `.primary` `metricMedium` numerals inside `PulseRadius.tile` (`10 pt`) boxes with `6 pt` coloured metric dots (`2×2` for Apps and Processes; `3-up` CPU / Memory / Power for Moment).
-3. **Single-row chart header (Proposed for `AppDetailView`):** Metric segmented control (`CPU | Mem | Power`) + compact range menu (`24h ▾`) on one row, avoiding stacked segmented pickers. Empty history renders inside a fixed-height (`110 pt`) subtle framed box so sections below never shift.
-4. **Default visibility (Proposed):**
-   - `Activity ▸ Apps`: Open by default above `1020 pt` window width; auto-collapsed at `900 × 600`.
-   - `Activity ▸ Processes`: Closed until a process is selected or `⌘I` is pressed.
-   - `History`: Closed until a chart point is clicked or `Peak CPU →` / `⌘I` is pressed.
+2. **Stat tile grid:** Neutral `.primary` `metricMedium` numerals inside `PulseRadius.tile` (`10 pt`) boxes with `6 pt` coloured metric dots (`2×2` for Apps and Processes; CPU and Memory above Power for Moment).
+3. **Single-row chart header:** Metric segmented control (`CPU | Mem | Power`) + compact range menu (`24h ▾`) on one row, avoiding stacked segmented pickers. Empty history renders inside a fixed-height (`140 pt`) subtle framed box so sections below never shift.
+4. **Default visibility:** an inspector only appears while something is selected.
+   - `Activity ▸ Apps`: Opens with a selection above `1020 pt` window width. Smaller windows keep their own choice, closed until `⌘I`, the toolbar button or a double-click.
+   - `Activity ▸ Processes`: The same rule.
+   - `History`: Closed until a chart point is clicked or `Peak CPU →` is pressed.
 
 ---
 
 ## 10. Empty, First-Reading, Paused & Error States
 
-- **`PulseEmptyState`** *(action slot added in `PulseDesign`; screen adoption Proposed)*: Wraps `ContentUnavailableView` with sentence-case title, SF Symbol, plain 1–2 line explanation, and optional primary/secondary action buttons (e.g. Storage's `Scan Caches & Developer Files` + `Find Large Files…`; Activity's `Clear Search` + `Show Everything`).
-- **First reading (`snapshot.date == .distantPast` — Proposed):** Show `"Measuring your Mac…"` in `StatusStrip` and quiet `"—"` placeholders in `VitalTiles`, `This Mac` and `MenuBarPanel` — never fake `0%` or `0 KB of 0 KB`.
-- **Monitoring paused (`isMonitoringPaused` — Proposed):** Never use an amber warning triangle for a deliberate user pause. Show a calm brand-tinted `NoticeBanner` (`pause.circle.fill` + `"Paused until … · Showing last readings"` + `Resume`), dim live tiles slightly (`0.72` opacity), and show `"Monitoring paused · Resume"` in the sidebar footer.
-- **macOS paused Pulse (`systemPause != nil` — Proposed):** Surface the dismissible `elevated` `NoticeBanner` on **both Overview and Insights**, include it in the sidebar badge until dismissed, and pair `Dismiss` with `View in History`.
+- **`PulseEmptyState`**: Wraps `ContentUnavailableView` with sentence-case title, SF Symbol, plain 1–2 line explanation, and optional primary/secondary action buttons (e.g. Storage's `Scan Caches & Developer Files` + `Find Large Files…`; Activity's `Clear Search` + `Show Everything`).
+- **First reading (`snapshot.date == .distantPast`):** Show `"Measuring your Mac…"` in `StatusStrip` and quiet `"—"` placeholders in `VitalTiles`, `This Mac` and `MenuBarPanel` — never fake `0%` or `0 KB of 0 KB`. A baseline sample (the first, or the first after sleep) is never shown, because it has no rates.
+- **Monitoring paused (`isMonitoringPaused`):** Never use an amber warning triangle for a deliberate user pause. Show a calm brand-tinted `NoticeBanner` (`pause.circle.fill` + `"Paused until … · Showing last readings"` + `Resume`), dim live tiles slightly (`0.72` opacity), and show `"Monitoring paused · Resume"` in the sidebar footer.
+- **macOS paused Pulse (`systemPause != nil`):** Surface the dismissible `elevated` `NoticeBanner` on **both Overview and Insights**, include it in the sidebar badge until dismissed, and pair `Dismiss` with `View in History`.
 - **Errors:** Inline critical caption (`StatusLevel.critical.color`) for form errors (login item, store failure) and `ToastView` (`isError: true`) for failed actions (quit refused, file moved before trashing).
 
 ---
@@ -222,7 +222,7 @@ All three inspectors (`AppDetailView`, `ProcessDetailView`, `MomentInspector`) u
 ## 11. Wording Rules
 
 1. **Plain words, sentence case** everywhere — including section headers, empty states (`"No history yet"`, `"See what's using space"`, `"Pick a moment"`), and button labels (system dialogs keep macOS title-case button conventions where standard: `Quit`, `Force Quit`, `Move to Trash`).
-2. **Standardized vocabulary (Proposed alignments):**
+2. **Standardized vocabulary:**
    - **Storage** for startup disk free space (Overview tile, Sidebar, Widgets); **Disk** strictly for Disk I/O rates in Activity tables.
    - **Plugged in** everywhere for AC power (not `"On power"`).
    - **Temperature** (`Normal`, `Warm`, `Hot`, `Critical`) in user-facing labels (not `"Thermal"`).
@@ -235,13 +235,13 @@ All three inspectors (`AppDetailView`, `ProcessDetailView`, `MomentInspector`) u
 ## 12. Menu Bar
 
 - **Status item (`MenuBarLabel`):** Six modes (`CPU and memory`, `Stacked`, `CPU only`, `Memory only`, `CPU graph`, `Icon only`) plus `Paused` (`Pulse glyph + pause.fill`). Uses `MenuBarReading` display-precision equality so it redraws only when visible integers change.
-  - **Proposed:** Widen `StackedReading` from `43 pt` → `46 pt` so 3-digit CPU (`100%`) never touches the `"CPU"` label.
+  - `StackedReading` is `46 pt` wide, so 3-digit CPU (`100%`) never touches the `"CPU"` label.
 - **Dropdown (`MenuBarPanel`, `364 pt`):**
-  - Header: brand glyph + `Oriv Pulse` + quiet `All good` (or severity-accurate `StatusBadge` — **Proposed fix:** use `.critical` red when memory pressure is critical, not `.elevated` amber).
-  - Vitals: CPU (`metricMedium` + sparkline + User/System), Memory (`used of total` + pressure + `MemoryCompositionBar`), and a 2-sided telemetry strip (`↓ / ↑` left, `Battery % · Power` right; append `Hot`/`Critical` only when thermal ≥ `serious` so it never truncates — **Proposed**).
-  - Top 5 apps (`CPU | Memory | Power`): list freezes order while hovered; numbers align flush right when idle (**Proposed**); clicking opens the app in Activity; quitting takes two clicks inline (`Quit` → red confirm `Quit` + `×`, auto-cancelling after 4 s).
+  - Header: brand glyph + `Oriv Pulse` + quiet `All good` (or severity-accurate `StatusBadge`, red when it's critical).
+  - Vitals: CPU (`metricMedium` + sparkline + User/System), Memory (`used of total` + pressure + `MemoryCompositionBar`), and a 2-sided telemetry strip (`↓ / ↑` left, `Battery % · Power` right; append `Hot`/`Critical` only when thermal ≥ `serious` so it never truncates).
+  - Top 5 apps (`CPU | Memory | Power`): list freezes order while hovered; numbers align flush right when idle; clicking opens the app in Activity; quitting takes two clicks inline (`Quit…` in place of the second number → red confirm `Quit` + `×`, auto-cancelling after 4 s).
   - Footer: `.borderedProminent` tinted with `PulseColor.brand` (`Open Oriv Pulse`), `.bordered` Settings icon, and `···` overflow menu (Pause Monitoring, Settings…, Quit Oriv Pulse).
-  - Toasts inside the dropdown anchor above the footer divider so they never cover footer buttons (**Proposed**).
+  - Toasts inside the dropdown anchor above the footer divider so they never cover footer buttons.
 
 ---
 
@@ -249,20 +249,20 @@ All three inspectors (`AppDetailView`, `ProcessDetailView`, `MomentInspector`) u
 
 - **Mac Status (`MacStatusWidget`, Small `164 × 164` & Medium `344 × 164`):**
   - Self-contained whole-Mac reading (`MacReading`), no network, honestly shows measurement time (`2:42 PM`).
-  - **Proposed:** Header displays brand glyph + `Mac` + compact status (`All good` in quiet secondary, or `StatusBadge` when CPU ≥ 70%, memory pressure ≥ warning, or disk free < 12%) + timestamp, eliminating the empty upper half.
-  - **Proposed:** Small widget labels storage `Free  142 GB` (never truncating); Medium widget shows a balanced 2×2 meter grid (`CPU`, `Memory`, `Storage`, `Battery` — swapping `Battery` for a matching `Pressure` meter on desktop Macs). with 17 pt values. The status names the most serious problem.
+  - Header displays brand glyph + `Mac` + compact status (`All good` in quiet secondary, or the most serious problem in its colour: memory pressure ≥ warning, or disk free < 12%) + timestamp. CPU isn't judged, because the widget shows a one-second reading for about 15 minutes.
+  - Small widget labels storage `Free  142 GB` (never truncating); Medium widget shows a balanced 2×2 meter grid (`CPU`, `Memory`, `Storage`, `Battery` — swapping `Battery` for a matching `Pressure` meter on desktop Macs) with 17 pt values.
 - **Control Center (`OpenPulseControl`):** Standard macOS Control Center button opening Oriv Pulse via `OpenPulseIntent`.
 
 ---
 
-## 14. Responsive Minimum Size (`900 × 600`) — Proposed
+## 14. Responsive Minimum Size (`900 × 600`)
 
 At the `900 × 600` window minimum (`190 pt` sidebar → `710 pt` detail width):
 - **Sidebar footer** stays single-line (`10.5 pt` or tighter horizontal padding at `< 200 pt` sidebar width).
 - **Overview:** `VitalTiles` switches to a clean `2×2` grid below `860 pt` detail width; `Top apps` stacks above `This Mac` below `780 pt`.
 - **Activity ▸ Apps & Processes:** Inspector auto-collapses below `1020 pt` window width so all 5 default columns fit unclipped.
 - **Power:** `Using the most power now` / `Energy used by apps` stack above `Keeping your Mac awake` / `Battery health` below `780 pt`; `PowerSummary` wraps `2×2`.
-- **History:** Moment Inspector stays closed unless triggered; `SummaryStrip` uses a compact 5-item strip; `UsageTable` hides secondary columns (`Avg CPU`, `Avg memory`, `Active`) below `760 pt`.
+- **History:** Moment Inspector stays closed unless triggered; `SummaryStrip` uses a compact 5-item strip; `UsageTable` hides secondary columns (`Avg CPU`, `Avg memory`, `Active`) below `780 pt`.
 - **Insights:** `MemoryCompositionBar` legend wraps cleanly across two lines if needed.
 
 ---

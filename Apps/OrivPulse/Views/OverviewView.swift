@@ -123,6 +123,8 @@ extension StatusLevel {
 struct AttentionNotice: View {
     @Environment(PulseModel.self) private var model
     let item: AttentionItem
+    /// In the menu bar panel: one short button, so the text keeps its width.
+    var isCompact = false
 
     var body: some View {
         NoticeBanner(tone: item.isCritical ? .critical : .elevated, title: item.title, detail: item.detail) {
@@ -131,12 +133,12 @@ struct AttentionNotice: View {
                 case let .sustainedCPU(key):
                     if let app = model.app(forKey: key) {
                         Button("Show") { model.showApp(key) }
-                        if app.isControllable { Button("Quit…") { model.requestQuit(.app(app)) } }
+                        if app.isControllable, !isCompact { Button("Quit…") { model.requestQuit(.app(app)) } }
                     }
                 case .memoryPressure:
-                    Button("Review Memory") { model.reviewMemory() }
+                    Button(isCompact ? "Review" : "Review Memory") { model.reviewMemory() }
                 case .lowStorage:
-                    Button("Review Storage") { model.openMainWindow(section: .storage) }
+                    Button(isCompact ? "Review" : "Review Storage") { model.openMainWindow(section: .storage) }
                 }
             }
             .controlSize(.small)
@@ -210,12 +212,10 @@ private struct VitalTiles: View {
                           maximum: Sparkline.scale(for: energySeries, floor: 1, ceiling: .infinity))
             }
 
-            if let disk = system.disk {
-                MetricTile(kind: .disk, value: "\(PulseFormat.space(disk.free)) free",
-                           detail: "of \(PulseFormat.space(disk.total))",
-                           status: StatusLevel(diskFreeFraction: disk.freeFraction), statusText: "Low space") {
-                    UsageBar(fraction: 1 - disk.freeFraction, color: MetricKind.disk.color, height: 10)
-                }
+            MetricTile(kind: .disk, value: system.disk.map { "\(PulseFormat.space($0.free)) free" } ?? "—",
+                       detail: system.disk.map { "of \(PulseFormat.space($0.total))" } ?? "Measuring…",
+                       status: system.disk.map { StatusLevel(diskFreeFraction: $0.freeFraction) }, statusText: "Low space") {
+                UsageBar(fraction: system.disk.map { 1 - $0.freeFraction } ?? 0, color: MetricKind.disk.color, height: 10)
             }
         }
     }

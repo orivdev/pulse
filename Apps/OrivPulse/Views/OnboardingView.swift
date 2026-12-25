@@ -19,17 +19,22 @@ struct OnboardingView: View {
             }
 
             VStack(alignment: .leading, spacing: PulseSpacing.large) {
-                feature("gauge.with.dots.needle.33percent", .cpu,
+                feature("gauge.with.dots.needle.33percent", MetricKind.cpu.color,
                         "Every app, measured", "CPU, memory and power for each app, with its helpers grouped together.")
-                feature("clock.arrow.circlepath", .memory,
+                feature("clock.arrow.circlepath", MetricKind.memory.color,
                         "History that explains spikes", "See which app caused yesterday's slowdown, minute by minute.")
-                feature("lock.shield", .network,
+                feature("lock.shield", PulseColor.brand,
                         "Private by design", "No accounts, no servers, no analytics. Your data never leaves this Mac.")
             }
             .frame(maxWidth: 400)
 
             VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                Toggle("Open Oriv Pulse at login so history has no gaps", isOn: $openAtLogin)
+                VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
+                    Toggle("Open Oriv Pulse at login so history has no gaps", isOn: $openAtLogin)
+                    Text("Pulse stays in your menu bar when you close its window.")
+                        .font(PulseType.caption).foregroundStyle(.secondary)
+                        .padding(.leading, 20)
+                }
                 Divider()
                 HStack {
                     Text("Alerts for runaway apps")
@@ -63,12 +68,13 @@ struct OnboardingView: View {
         .interactiveDismissDisabled()
     }
 
-    private func feature(_ symbol: String, _ kind: MetricKind, _ title: String, _ detail: String) -> some View {
+    private func feature(_ symbol: String, _ color: Color, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: PulseSpacing.medium) {
             Image(systemName: symbol)
-                .font(.system(size: 22))
-                .foregroundStyle(kind.color)
-                .frame(width: 32)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(color)
+                .frame(width: 34, height: 34)
+                .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: PulseRadius.control, style: .continuous))
             VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
                 Text(title).font(PulseType.headline)
                 Text(detail).font(PulseType.detail).foregroundStyle(.secondary)
