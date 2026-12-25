@@ -96,7 +96,7 @@ enum DebugSnapshots {
             SampleHistory.removeTemporaryStore()
             print("Last reading: \(latest.date), baseline \(latest.isBaseline), CPU \(latest.system.cpu.total), minutes seen \(model.live.count)")
             NSApp.appearance = nil
-            model.quitPulse()
+            NSApp.terminate(nil)
         }
     }
 

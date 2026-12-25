@@ -197,7 +197,7 @@ struct MenuBarPanel: View {
                 }
                 PauseMonitoringMenu(model: model)
                 Divider()
-                Button("Quit Oriv Pulse") { model.quitPulse() }
+                Button("Quit Oriv Pulse") { NSApp.terminate(nil) }
             } label: {
                 Image(systemName: "ellipsis")
             }

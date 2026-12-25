@@ -599,15 +599,6 @@ final class PulseModel {
         openMainWindow(section: .activity)
     }
 
-    /// Quits Pulse. macOS refuses to quit while a sheet is open (such as first-run onboarding), so any
-    /// open sheet is closed first.
-    func quitPulse() {
-        for window in NSApp.windows {
-            if let sheet = window.attachedSheet { window.endSheet(sheet) }
-        }
-        NSApp.terminate(nil)
-    }
-
     func openMainWindow(section: SidebarItem? = nil) {
         if let section { self.section = section }
         NSApp.setActivationPolicy(.regular)

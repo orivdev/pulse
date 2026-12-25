@@ -32,7 +32,7 @@ New features and a clearer design on every screen. This includes everything plan
 - Overview could say "Everything looks normal" while one of its tiles showed a warning, and critical memory pressure was amber instead of red in the menu bar.
 - For a moment after opening, Pulse showed 0% everywhere. It now waits for a real reading, and gets one sooner on a very busy Mac.
 - If your Mac was off, or Pulse wasn't running, for more than a day, the last part-hour before that was missing from the 7- and 30-day views.
-- Pulse ignored a script or installer asking it to quit while its welcome sheet was open.
+- Pulse couldn't quit while its welcome sheet was open, so ⌘Q, installers and logging out were ignored.
 - Insights could mark a startup script as running because another script was.
 
 ## 1.1.1 (2026-12-02)
