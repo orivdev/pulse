@@ -100,6 +100,8 @@ public struct MetricValue: View {
 }
 
 public struct StatusBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     let level: StatusLevel
     let text: String?
 
@@ -115,8 +117,131 @@ public struct StatusBadge: View {
             .foregroundStyle(level.color)
             .padding(.horizontal, PulseSpacing.small - 2)
             .padding(.vertical, PulseSpacing.xxs + 1)
-            .background(level.color.opacity(0.14), in: Capsule())
+            .background(level.color.opacity(colorScheme == .dark ? 0.14 : 0.12), in: Capsule())
+            .overlay {
+                if contrast == .increased {
+                    Capsule().strokeBorder(level.color.opacity(0.65), lineWidth: PulseOutline.enhanced)
+                }
+            }
             .accessibilityLabel("Status: \(text ?? level.label)")
+    }
+}
+
+/// Inline tinted banner for attention items, deliberate monitoring pauses, and macOS-initiated pauses.
+public struct NoticeBanner<Actions: View>: View {
+    public enum Tone: Sendable {
+        case calm, elevated, critical
+
+        var color: Color {
+            switch self {
+            case .calm: PulseColor.brand
+            case .elevated: StatusLevel.elevated.color
+            case .critical: StatusLevel.critical.color
+            }
+        }
+
+        var defaultSymbol: String {
+            switch self {
+            case .calm: "pause.circle.fill"
+            case .elevated: StatusLevel.elevated.symbol
+            case .critical: StatusLevel.critical.symbol
+            }
+        }
+    }
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    let tone: Tone
+    let symbol: String
+    let title: String
+    let detail: String
+    let actions: Actions
+
+    public init(tone: Tone, symbol: String? = nil, title: String, detail: String,
+                @ViewBuilder actions: () -> Actions) {
+        self.tone = tone
+        self.symbol = symbol ?? tone.defaultSymbol
+        self.title = title
+        self.detail = detail
+        self.actions = actions()
+    }
+
+    public var body: some View {
+        HStack(alignment: .center, spacing: PulseSpacing.small + 2) {
+            Image(systemName: symbol)
+                .font(.system(size: 16))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(tone.color)
+            VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
+                Text(title).font(PulseType.bodyEmphasized)
+                Text(detail)
+                    .font(PulseType.detail)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: PulseSpacing.small)
+            actions
+        }
+        .padding(.horizontal, PulseSpacing.medium + 2)
+        .padding(.vertical, PulseSpacing.medium)
+        .background(tone.color.opacity(colorScheme == .dark ? 0.14 : 0.11),
+                    in: RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous)
+                .strokeBorder(tone.color.opacity(contrast == .increased ? 0.6 : 0.2),
+                              lineWidth: contrast == .increased ? PulseOutline.enhanced : PulseOutline.hairline)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension NoticeBanner where Actions == EmptyView {
+    public init(tone: Tone, symbol: String? = nil, title: String, detail: String) {
+        self.init(tone: tone, symbol: symbol, title: title, detail: detail) { EmptyView() }
+    }
+}
+
+/// Compact framed KPI tile for Power and History summary strips.
+public struct SummaryMetricTile: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let title: String
+    let value: String
+    let subtitle: String?
+    let emphasized: Bool
+
+    public init(_ title: String, value: String, subtitle: String? = nil, emphasized: Bool = false) {
+        self.title = title
+        self.value = value
+        self.subtitle = subtitle
+        self.emphasized = emphasized
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: PulseSpacing.xxs + 1) {
+            Text(title)
+                .font(PulseType.sectionLabel)
+                .foregroundStyle(emphasized ? PulseColor.brand : .secondary)
+                .lineLimit(1)
+            Text(value)
+                .font(PulseType.metricMedium)
+                .lineLimit(1)
+            if let subtitle {
+                Text(subtitle)
+                    .font(PulseType.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, PulseSpacing.medium + 2)
+        .padding(.vertical, PulseSpacing.small + 2)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous)
+                .strokeBorder(emphasized ? PulseColor.brand.opacity(0.35) : Color(nsColor: .separatorColor),
+                              lineWidth: contrast == .increased ? PulseOutline.enhanced : PulseOutline.hairline)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -330,6 +455,8 @@ public struct TimelineChart: View {
     let kind: MetricKind
     let domain: ClosedRange<Date>
     let yMaximum: Double
+    let yAxisValues: [Double]?
+    let showsGapLegend: Bool
     let format: (Double) -> String
     @Binding var selection: Date?
     private let segmented: [(index: Int, point: TimelinePoint)]
@@ -337,10 +464,13 @@ public struct TimelineChart: View {
     private let points: [TimelinePoint]
 
     public init(points: [TimelinePoint], kind: MetricKind, domain: ClosedRange<Date>, yMaximum: Double? = nil,
+                yAxisValues: [Double]? = nil, showsGapLegend: Bool = false,
                 selection: Binding<Date?> = .constant(nil), format: @escaping (Double) -> String) {
         self.points = points
         self.kind = kind
         self.domain = domain
+        self.yAxisValues = yAxisValues
+        self.showsGapLegend = showsGapLegend
         self.format = format
         self.yMaximum = max(yMaximum ?? (points.map(\.value).max() ?? 1) * 1.15, 0.0001)
         _selection = selection
@@ -443,27 +573,54 @@ public struct TimelineChart: View {
         }
         .chartYScale(domain: 0...yMaximum)
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine()
-                AxisValueLabel { if let number = value.as(Double.self) { Text(format(number)) } }
+            if let yAxisValues {
+                AxisMarks(position: .leading, values: yAxisValues) { value in
+                    AxisGridLine()
+                    AxisValueLabel { if let number = value.as(Double.self) { Text(format(number)) } }
+                }
+            } else {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                    AxisGridLine()
+                    AxisValueLabel { if let number = value.as(Double.self) { Text(format(number)) } }
+                }
             }
         }
         .chartXSelection(value: $selection)
+        .overlay(alignment: .topTrailing) {
+            if showsGapLegend && !gaps.isEmpty {
+                HStack(spacing: PulseSpacing.xs) {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(.quaternary.opacity(0.6))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .strokeBorder(.separator, lineWidth: PulseOutline.hairline)
+                        }
+                        .frame(width: 9, height: 9)
+                    Text("Asleep or paused").font(PulseType.caption).foregroundStyle(.tertiary)
+                }
+                .padding(.top, 2)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
         .accessibilityLabel("\(kind.title) over time")
     }
 }
 
 // MARK: Empty state
 
-public struct PulseEmptyState: View {
+public struct PulseEmptyState<Actions: View>: View {
     let title: String
     let symbol: String
     let message: String
+    let actions: Actions
 
-    public init(_ title: String, symbol: String, message: String) {
+    public init(_ title: String, symbol: String, message: String,
+                @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.symbol = symbol
         self.message = message
+        self.actions = actions()
     }
 
     public var body: some View {
@@ -471,6 +628,14 @@ public struct PulseEmptyState: View {
             Label(title, systemImage: symbol)
         } description: {
             Text(message)
+        } actions: {
+            actions
         }
+    }
+}
+
+extension PulseEmptyState where Actions == EmptyView {
+    public init(_ title: String, symbol: String, message: String) {
+        self.init(title, symbol: symbol, message: message) { EmptyView() }
     }
 }

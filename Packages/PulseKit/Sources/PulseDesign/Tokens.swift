@@ -25,6 +25,8 @@ public enum PulseType {
     public static let metricLarge: Font = .system(size: 26, weight: .semibold).monospacedDigit()
     public static let metricMedium: Font = .system(size: 17, weight: .semibold).monospacedDigit()
     public static let metricInline: Font = .system(size: 12).monospacedDigit()
+    /// Monospaced copy for licences and executable paths.
+    public static let mono: Font = .system(size: 11, design: .monospaced)
 }
 
 public enum PulseLayout {
@@ -40,6 +42,10 @@ public enum PulseLayout {
     /// Footer slot of a metric tile (sparkline, bar), so every tile has the same height.
     public static let tileFooterHeight: CGFloat = 28
     public static let contentMaxWidth: CGFloat = 1200
+    /// Detail width below which two-column card rows stack vertically (supports 900 × 600 minimum).
+    public static let compactBreakpoint: CGFloat = 780
+    /// Detail width below which four-up metric tiles switch to 2×2 to avoid a 3+1 orphan row.
+    public static let tileGridBreakpoint: CGFloat = 860
 }
 
 /// Oriv Browser's timings, shared through OrivKit since Pulse 1.1.
@@ -50,13 +56,23 @@ public typealias PulseOutline = OrivOutline
 // MARK: Colour
 
 extension Color {
-    /// A colour with separate light and dark values, resolved by AppKit per appearance.
-    public static func adaptive(light: UInt32, dark: UInt32) -> Color {
+    /// A colour with separate light, dark and Increase Contrast values, resolved by AppKit per appearance.
+    public static func adaptive(light: UInt32, dark: UInt32,
+                                lightHighContrast: UInt32? = nil,
+                                darkHighContrast: UInt32? = nil) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua,
-                                                     .accessibilityHighContrastDarkAqua])
-                .map { $0 == .darkAqua || $0 == .accessibilityHighContrastDarkAqua } ?? false
-            return NSColor(hex: isDark ? dark : light)
+            let match = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua,
+                                                    .accessibilityHighContrastDarkAqua])
+            switch match {
+            case .accessibilityHighContrastDarkAqua:
+                return NSColor(hex: darkHighContrast ?? dark)
+            case .darkAqua:
+                return NSColor(hex: dark)
+            case .accessibilityHighContrastAqua:
+                return NSColor(hex: lightHighContrast ?? light)
+            default:
+                return NSColor(hex: light)
+            }
         })
     }
 }
@@ -70,14 +86,24 @@ extension NSColor {
 
 public enum PulseColor {
     /// Oriv Pulse teal, from the app icon. Used sparingly: brand moments and the selected state.
-    public static let brand = Color.adaptive(light: 0x2E6A6D, dark: 0x7CC4C0)
+    public static let brand = Color.adaptive(light: 0x2E6A6D, dark: 0x7CC4C0,
+                                             lightHighContrast: 0x1F4E51, darkHighContrast: 0x9ADCD8)
+    /// Soft brand tint for calm banners and subtle highlights.
+    public static let brandSubtle = Color(nsColor: NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua, .accessibilityHighContrastAqua,
+                                                 .accessibilityHighContrastDarkAqua])
+            .map { $0 == .darkAqua || $0 == .accessibilityHighContrastDarkAqua } ?? false
+        return NSColor(hex: isDark ? 0x7CC4C0 : 0x2E6A6D, alpha: isDark ? 0.16 : 0.12)
+    })
     public static let porcelain = Color(nsColor: NSColor(hex: 0xFFF7ED))
 
     /// Memory composition. Distinct hues (not opacity steps) so the parts stay apart in Dark Mode
     /// and under Increase Contrast.
     public static let memoryApp = MetricKind.memory.color
-    public static let memoryWired = Color.adaptive(light: 0x3F3394, dark: 0x8E80F5)
-    public static let memoryCompressed = Color.adaptive(light: 0xB487E8, dark: 0xE0CCFF)
+    public static let memoryWired = Color.adaptive(light: 0x3F3394, dark: 0x8E80F5,
+                                                   lightHighContrast: 0x2A1F70, darkHighContrast: 0xABA0FF)
+    public static let memoryCompressed = Color.adaptive(light: 0x9B6CD4, dark: 0xDFCBFF,
+                                                        lightHighContrast: 0x7B4BB8, darkHighContrast: 0xEFE3FF)
     public static let memoryCached = Color.secondary.opacity(0.3)
 }
 
@@ -107,11 +133,11 @@ public enum MetricKind: String, CaseIterable, Sendable {
 
     public var color: Color {
         switch self {
-        case .cpu: .adaptive(light: 0x0A6CD6, dark: 0x4BA3FF)
-        case .memory: .adaptive(light: 0x7A3FC8, dark: 0xB58CFF)
-        case .disk: .adaptive(light: 0xB85C00, dark: 0xFFA54A)
-        case .network: .adaptive(light: 0x00808A, dark: 0x4FD1D9)
-        case .energy: .adaptive(light: 0xB8327A, dark: 0xFF7EB9)
+        case .cpu: .adaptive(light: 0x0A6CD6, dark: 0x4BA3FF, lightHighContrast: 0x0050AD, darkHighContrast: 0x75BAFF)
+        case .memory: .adaptive(light: 0x7A3FC8, dark: 0xB58CFF, lightHighContrast: 0x5B25A3, darkHighContrast: 0xCCA8FF)
+        case .disk: .adaptive(light: 0x9E4D00, dark: 0xFFA54A, lightHighContrast: 0x7A3900, darkHighContrast: 0xFFBC75)
+        case .network: .adaptive(light: 0x00727A, dark: 0x4FD1D9, lightHighContrast: 0x00555C, darkHighContrast: 0x7AE2E8)
+        case .energy: .adaptive(light: 0xB8327A, dark: 0xFF7EB9, lightHighContrast: 0x8E1C5B, darkHighContrast: 0xFFA3CE)
         }
     }
 
@@ -135,9 +161,9 @@ public enum StatusLevel: Int, Comparable, Sendable {
 
     public var color: Color {
         switch self {
-        case .normal: .adaptive(light: 0x1E8A3E, dark: 0x4CD964)
-        case .elevated: .adaptive(light: 0xA86A00, dark: 0xFFC53D)
-        case .critical: .adaptive(light: 0xC62828, dark: 0xFF6B6B)
+        case .normal: .adaptive(light: 0x157432, dark: 0x4CD964, lightHighContrast: 0x0E5924, darkHighContrast: 0x72E885)
+        case .elevated: .adaptive(light: 0x8C5500, dark: 0xFFC53D, lightHighContrast: 0x6E4200, darkHighContrast: 0xFFD466)
+        case .critical: .adaptive(light: 0xB72020, dark: 0xFF7878, lightHighContrast: 0x911414, darkHighContrast: 0xFF9B9B)
         }
     }
 
