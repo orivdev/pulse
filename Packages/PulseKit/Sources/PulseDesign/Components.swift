@@ -455,15 +455,18 @@ public struct TimelineChart: View {
 
 // MARK: Empty state
 
-public struct PulseEmptyState: View {
+public struct PulseEmptyState<Actions: View>: View {
     let title: String
     let symbol: String
     let message: String
+    let actions: Actions
 
-    public init(_ title: String, symbol: String, message: String) {
+    public init(_ title: String, symbol: String, message: String,
+                @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.symbol = symbol
         self.message = message
+        self.actions = actions()
     }
 
     public var body: some View {
@@ -471,6 +474,14 @@ public struct PulseEmptyState: View {
             Label(title, systemImage: symbol)
         } description: {
             Text(message)
+        } actions: {
+            actions
         }
+    }
+}
+
+extension PulseEmptyState where Actions == EmptyView {
+    public init(_ title: String, symbol: String, message: String) {
+        self.init(title, symbol: symbol, message: message) { EmptyView() }
     }
 }
