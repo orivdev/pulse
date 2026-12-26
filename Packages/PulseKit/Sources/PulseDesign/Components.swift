@@ -24,6 +24,8 @@ public struct PulseCard<Content: View>: View {
                 RoundedRectangle(cornerRadius: PulseRadius.card, style: .continuous)
                     .strokeBorder(.separator, lineWidth: contrast == .increased ? PulseOutline.enhanced : PulseOutline.hairline)
             }
+            // VoiceOver reads one card to its end before the card beside it, not row by row across both.
+            .accessibilityElement(children: .contain)
     }
 }
 
@@ -83,11 +85,12 @@ public struct SectionHeader<Trailing: View>: View {
                     Text(subtitle).font(PulseType.detail).foregroundStyle(.secondary)
                 }
             }
+            // Only the text is the heading, so VoiceOver can still reach a control beside it.
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             Spacer(minLength: PulseSpacing.small)
             trailing
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
     }
 }
 

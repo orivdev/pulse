@@ -74,6 +74,8 @@ Launch arguments:
 | `--section apps` | Open on a given screen (`overview`, `activity`, `apps`, `processes`, `power`, `history`, `insights` or `storage`) |
 | `--range 7d` | Open History, Power and the app inspector on a range (`1h`, `6h`, `24h`, `7d` or `30d`) |
 | `--snapshot <dir>` | Debug builds only: render every screen in light and dark to PNG from an off-screen window, then quit. Add `--appearance light` or `dark` for one only |
+| `--snapshot <dir> --accessibility` | Debug builds only: also write what VoiceOver would read on each screen, listing controls without a name |
+| `--memory-test <times>` | Debug builds only: open and close the window that many times, printing Pulse's memory each time |
 | `--sample-history` | Debug builds only: use 30 days of made-up history in a temporary file |
 
 In Debug builds, Help ▸ Design Gallery shows every component.
@@ -91,6 +93,10 @@ CPU is the share of one core averaged over several minutes. Memory is the physic
 | Activity ▸ Apps (open apps) | about 0.8% | about 65 MB |
 | Activity ▸ Processes (every process) | about 1.9% | about 77 MB |
 | History, Insights | about 0.6–0.8% | about 43–81 MB |
+
+After you close the window, macOS keeps much of what it used to draw it, so memory doesn't return to 21 MB
+until Pulse is reopened. It levels off instead of growing: about 85 MB after six rounds with a Debug build
+on the M2 Pro, and about 155 MB in everyday use on an M4 Pro.
 
 How it stays light:
 
