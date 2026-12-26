@@ -34,6 +34,7 @@ New features and a clearer design on every screen. This includes everything plan
 - If your Mac was off, or Pulse wasn't running, for more than a day, the last part-hour before that was missing from the 7- and 30-day views.
 - Pulse couldn't quit while its welcome sheet was open, so ⌘Q, installers and logging out were ignored.
 - Insights could mark a startup script as running because another script was.
+- With VoiceOver, the CPU, Memory and Power switch on Overview couldn't be reached, and cards side by side were read row by row across both.
 
 ## 1.1.1 (2026-12-02)
 

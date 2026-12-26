@@ -19,7 +19,7 @@ struct OrivPulseApp: App {
     /// `--snapshot <folder>` (Debug builds) renders every screen to PNG and quits.
     static let isSnapshotRun: Bool = {
         #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("--snapshot")
+        ProcessInfo.processInfo.arguments.contains("--snapshot") || ProcessInfo.processInfo.arguments.contains("--memory-test")
         #else
         false
         #endif
@@ -36,7 +36,7 @@ struct OrivPulseApp: App {
                 .environment(model)
                 .environment(model.settings)
                 #if DEBUG
-                .captureContrast()
+                .captureAccessibility()
                 #endif
         }
         .defaultSize(width: 1180, height: 780)
@@ -142,6 +142,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--snapshot"),
            index + 1 < ProcessInfo.processInfo.arguments.count, let model = Self.model {
             DebugSnapshots.run(model: model, to: URL(fileURLWithPath: ProcessInfo.processInfo.arguments[index + 1]))
+        }
+        if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "--memory-test"), let model = Self.model {
+            let times = index + 1 < ProcessInfo.processInfo.arguments.count ? Int(ProcessInfo.processInfo.arguments[index + 1]) : nil
+            DebugSnapshots.measureMemory(model: model, times: times ?? 5)
         }
         #endif
         if OrivPulseApp.startsInBackground {

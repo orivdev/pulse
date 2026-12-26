@@ -100,6 +100,48 @@ enum DebugSnapshots {
         }
     }
 
+    /// `--memory-test <times>`: opens the window, visits every screen and closes it again, printing Pulse's
+    /// memory each time. It should level off, not keep growing.
+    static func measureMemory(model: PulseModel, times: Int) {
+        NSApp.setActivationPolicy(.accessory)
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            mainWindow()?.close()
+            try? await Task.sleep(for: .seconds(4))
+            print("start \(footprint()) MB, window exists \(mainWindow() != nil)")
+            for time in 1...times {
+                if let window = mainWindow() { window.orderFrontRegardless() } else { model.openWindowAction?(WindowID.main) }
+                for _ in 0..<4 {
+                    if let window = mainWindow() { park(window, size: windowSize) }
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                model.setVisible(true, surface: "snapshot")
+                for section in SidebarItem.allCases {
+                    model.section = section
+                    try? await Task.sleep(for: .milliseconds(900))
+                }
+                let open = footprint()
+                model.section = .overview
+                model.setVisible(false, surface: "snapshot")
+                mainWindow()?.close()
+                try? await Task.sleep(for: .seconds(5))
+                print("\(time): open \(open) MB, closed \(footprint()) MB")
+            }
+            SampleHistory.removeTemporaryStore()
+            NSApp.terminate(nil)
+        }
+    }
+
+    /// What Activity Monitor's Memory column shows, in MB.
+    private static func footprint() -> Int {
+        var info = task_vm_info_data_t()
+        var size = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(size)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &size) }
+        }
+        return result == KERN_SUCCESS ? Int(info.phys_footprint / 1_000_000) : -1
+    }
+
     /// `--window 900x600` captures at another size.
     private static var windowSize: NSSize {
         let arguments = ProcessInfo.processInfo.arguments
@@ -117,7 +159,7 @@ enum DebugSnapshots {
     }
 
     private static func render(_ view: some View, width: CGFloat, appearance: NSAppearance.Name, to url: URL) {
-        let host = NSHostingView(rootView: view.frame(width: width).captureContrast())
+        let host = NSHostingView(rootView: view.frame(width: width).captureAccessibility())
         host.appearance = NSAppearance(named: appearance)
         let size = host.fittingSize
         let window = NSWindow(contentRect: NSRect(x: -6000, y: 200, width: size.width, height: size.height),
@@ -134,12 +176,24 @@ enum DebugSnapshots {
         window.orderOut(nil)
     }
 
+    /// `--accessibility`: writes what VoiceOver would read on each screen, and lists controls and images it
+    /// couldn't name. It asks the way VoiceOver does, because SwiftUI only names its controls once an
+    /// accessibility client asks. It doesn't replace listening with VoiceOver, but finds missing labels.
+    private static func describe(_ window: NSWindow, to url: URL) {
+        // The first questions switch accessibility on; the answers are complete a moment later.
+        _ = AccessibilityReport.lines(windowSize: window.frame.size)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.7))
+        let report = AccessibilityReport.text(AccessibilityReport.lines(windowSize: window.frame.size))
+        try? report.write(to: url, atomically: true, encoding: .utf8)
+    }
+
     private typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
 
     /// Real GPU-rendered pixels of this window only, including Liquid Glass and charts. macOS lets an app
     /// capture its own windows without Screen Recording permission, but only through this older call, which
     /// the SDK no longer declares. ScreenCaptureKit would ask for permission.
     private static func capture(_ window: NSWindow, to url: URL) {
+        if CommandLine.arguments.contains("--accessibility") { describe(window, to: url.deletingPathExtension().appendingPathExtension("txt")) }
         guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
         let create = unsafeBitCast(symbol, to: WindowImage.self)
         // Only this window (8), without its shadow (1), at full resolution (8).
@@ -151,12 +205,84 @@ enum DebugSnapshots {
     }
 }
 
+/// Reads this app's windows through the accessibility API, as VoiceOver does. An app may read itself without
+/// the Accessibility permission. macOS answers on the calling thread, so it has to be the main one.
+@MainActor
+private enum AccessibilityReport {
+    struct Line { let role, name, value, help: String; let depth: Int }
+
+    private static func value(_ element: AXUIElement, _ attribute: String) -> CFTypeRef? {
+        var result: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, attribute as CFString, &result) == .success ? result : nil
+    }
+
+    private static func string(_ element: AXUIElement, _ attribute: String) -> String {
+        let result = value(element, attribute)
+        return (result as? String) ?? (result as? NSNumber)?.stringValue ?? ""
+    }
+
+    private static func size(_ element: AXUIElement) -> CGSize {
+        var size = CGSize.zero
+        guard let result = value(element, kAXSizeAttribute), CFGetTypeID(result) == AXValueGetTypeID() else { return size }
+        AXValueGetValue(result as! AXValue, .cgSize, &size)
+        return size
+    }
+
+    static func lines(windowSize: CGSize) -> [Line] {
+        let app = AXUIElementCreateApplication(getpid())
+        AXUIElementSetMessagingTimeout(app, 3)
+        let windows = value(app, kAXWindowsAttribute) as? [AXUIElement] ?? []
+        guard let window = windows.first(where: { size($0) == windowSize }) else {
+            return [Line(role: "NO WINDOW", name: "\(windows.count) windows", value: "", help: "", depth: 0)]
+        }
+        var lines: [Line] = []
+        let attributes = [kAXRoleAttribute, kAXSubroleAttribute, kAXDescriptionAttribute, kAXTitleAttribute, kAXTitleUIElementAttribute,
+                          kAXValueAttribute, kAXValueDescriptionAttribute, kAXHelpAttribute, kAXChildrenAttribute]
+        func walk(_ element: AXUIElement, _ depth: Int) {
+            guard depth < 40, lines.count < 600 else { return }
+            var copied: CFArray?
+            AXUIElementCopyMultipleAttributeValues(element, attributes as CFArray, [], &copied)
+            guard let values = copied as? [AnyObject], values.count == attributes.count else { return }
+            func text(_ index: Int) -> String { (values[index] as? String) ?? (values[index] as? NSNumber)?.stringValue ?? "" }
+            var name = text(2).isEmpty ? text(3) : text(2)
+            if name.isEmpty, CFGetTypeID(values[4]) == AXUIElementGetTypeID() { name = string(values[4] as! AXUIElement, kAXValueAttribute) }
+            lines.append(Line(role: text(1).isEmpty ? text(0) : "\(text(0)) (\(text(1)))", name: name,
+                              value: text(5).isEmpty ? text(6) : text(5), help: text(7), depth: depth))
+            // Long tables repeat the same row, so a few are enough.
+            var rows = 0
+            for child in values[8] as? [AXUIElement] ?? [] {
+                if string(child, kAXRoleAttribute) == kAXRowRole { rows += 1; if rows > 8 { continue } }
+                walk(child, depth + 1)
+            }
+        }
+        walk(window, 0)
+        return lines
+    }
+
+    static func text(_ lines: [Line]) -> String {
+        let needsName = ["AXButton", "AXImage", "AXCheckBox", "AXPopUpButton", "AXMenuButton", "AXRadioButton", "AXTextField", "AXSlider", "AXLink"]
+        let windowControls = ["AXCloseButton", "AXMinimizeButton", "AXFullScreenButton", "AXZoomButton"]
+        let written = lines.map { (line: $0, text: String(repeating: "  ", count: min($0.depth, 14)) + "\($0.role) | \($0.name) | \($0.value) | \($0.help)") }
+        let unnamed = written.filter { item in
+            item.line.name.isEmpty && needsName.contains { item.line.role.hasPrefix($0) } && !windowControls.contains { item.line.role.contains($0) }
+        }
+        return "Elements \(lines.count), unnamed \(unnamed.count)\n\nUNNAMED\n" + unnamed.map(\.text).joined(separator: "\n")
+            + "\n\nALL\n" + written.map(\.text).joined(separator: "\n")
+    }
+}
+
 extension View {
     /// SwiftUI reads Increase Contrast from the Mac's setting, not the window's appearance, so `--contrast`
-    /// sets it for thicker outlines and solid surfaces too.
-    @ViewBuilder func captureContrast() -> some View {
-        if CommandLine.arguments.contains("--contrast") {
-            environment(\._colorSchemeContrast, .increased)
+    /// sets it for thicker outlines and solid surfaces too. `--reduce-transparency` and
+    /// `--reduce-motion` do the same for those settings.
+    @ViewBuilder func captureAccessibility() -> some View {
+        let arguments = CommandLine.arguments
+        if ["--contrast", "--reduce-transparency", "--reduce-motion"].contains(where: arguments.contains) {
+            transformEnvironment(\.self) { values in
+                if arguments.contains("--contrast") { values._colorSchemeContrast = .increased }
+                if arguments.contains("--reduce-transparency") { values._accessibilityReduceTransparency = true }
+                if arguments.contains("--reduce-motion") { values._accessibilityReduceMotion = true }
+            }
         } else {
             self
         }
