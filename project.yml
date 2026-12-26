@@ -15,7 +15,7 @@ settings:
     SWIFT_VERSION: '6.0'
     SWIFT_STRICT_CONCURRENCY: complete
     MARKETING_VERSION: '1.3.0'
-    CURRENT_PROJECT_VERSION: '6'
+    CURRENT_PROJECT_VERSION: '7'
     CODE_SIGN_STYLE: Manual
     # Ad-hoc signing for local builds. scripts/release.sh archives with the Developer ID
     # Application identity and notarizes (see docs/release.md).
