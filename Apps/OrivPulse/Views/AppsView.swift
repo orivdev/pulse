@@ -29,21 +29,20 @@ enum KindFilter: String, CaseIterable, Identifiable {
 struct AppsView: View {
     @Environment(PulseModel.self) private var model
     @State private var search = ""
-    @State private var sortOrder = [KeyPathComparator(\AppSample.cpuPercent, order: .reverse)]
-    @AppStorage("appsColumns") private var columns = StoredColumns<AppSample>()
+    @State private var columns: TableColumnCustomization<AppSample> = StoredColumns.load("appsColumns")
 
     private var rows: [AppSample] {
         model.snapshot.apps
             .filter { model.appFilter.includes($0.kind) }
             .filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) || ($0.bundleID ?? "").localizedCaseInsensitiveContains(search) }
-            .sorted(using: sortOrder) { $0.name != $1.name ? $0.name < $1.name : $0.key < $1.key }
+            .sorted(using: model.appSortOrder) { $0.name != $1.name ? $0.name < $1.name : $0.key < $1.key }
     }
 
     var body: some View {
         @Bindable var model = model
         let rows = rows
         let selection = model.selectedAppKey
-        Table(rows, selection: $model.selectedAppKey, sortOrder: $sortOrder, columnCustomization: $columns.value) {
+        Table(rows, selection: $model.selectedAppKey, sortOrder: $model.appSortOrder, columnCustomization: $columns) {
             TableColumn("Name", value: \.name) { app in
                 HStack(spacing: PulseSpacing.small) {
                     AppIconView(bundlePath: app.bundlePath, kind: app.kind)
@@ -64,12 +63,12 @@ struct AppsView: View {
             .disabledCustomizationBehavior(.visibility)
             TableColumn("CPU", value: \.cpuPercent) { app in
                 HStack(spacing: PulseSpacing.small) {
-                    UsageBar(fraction: app.cpuPercent / 100, color: MetricKind.cpu.color).frame(width: 32)
+                    UsageBar(fraction: app.cpuPercent / 100, color: MetricKind.cpu.color).frame(width: 40)
                     Text(PulseFormat.percent(app.cpuPercent)).monospacedDigit()
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-            .width(min: 90, ideal: 104)
+            .width(min: 96, ideal: 112)
             .customizationID("cpu")
             TableColumn("Memory", value: \.memoryBytes) { app in
                 QuietValue(app.isAccessible || app.memoryBytes > 0 ? PulseFormat.bytes(app.memoryBytes) : nil)
@@ -113,6 +112,7 @@ struct AppsView: View {
         .onDeleteCommand {
             if let key = selection, let app = model.app(forKey: key), app.isControllable { model.requestQuit(.app(app)) }
         }
+        .onChange(of: columns) { StoredColumns.save(columns, "appsColumns") }
         .searchable(text: $search, placement: .toolbar, prompt: "Search apps")
         .navigationTitle("Activity")
         .navigationSubtitle("\(rows.count) \(model.appFilter == .apps ? "apps open" : "running")")
@@ -127,20 +127,23 @@ struct AppsView: View {
                 .fixedSize()
                 .help("Choose which kinds of app to show")
             }
-            ToolbarItem {
-                Button("Inspector", systemImage: "sidebar.trailing") { model.showActivityInspector.toggle() }
-                    .keyboardShortcut("i", modifiers: .command)
-                    .help(model.showActivityInspector ? "Hide Inspector (⌘I)" : "Show Inspector (⌘I)")
+            ToolbarItem { InspectorButton(hasSelection: selection != nil) }
+        }
+        .overlay {
+            if rows.isEmpty {
+                if !search.isEmpty {
+                    PulseEmptyState("No Matching Apps", symbol: "magnifyingglass", message: "No app here matches “\(search)”.") {
+                        Button("Clear Search") { search = "" }
+                    }
+                } else {
+                    PulseEmptyState(model.snapshot.date == .distantPast ? "Measuring…" : "Nothing Running", symbol: "square.grid.2x2",
+                                    message: model.snapshot.date == .distantPast ? "The first reading takes a few seconds." : "No app of this kind is running.")
+                }
             }
         }
-        .inspector(isPresented: $model.showActivityInspector) {
+        .inspector(isPresented: model.inspectorPresented(hasSelection: selection != nil)) {
             Group {
-                if let selection {
-                    AppDetailView(appKey: selection)
-                } else {
-                    PulseEmptyState("No App Selected", symbol: "square.grid.2x2",
-                                    message: "Select an app to see its history and processes.")
-                }
+                if let selection { AppDetailView(appKey: selection) }
             }
             .inspectorColumnWidth(min: 300, ideal: PulseLayout.inspectorWidth, max: 460)
             .environment(model)
@@ -167,20 +170,26 @@ struct QuietValue: View {
     }
 }
 
-/// Table column choices, saved in UserDefaults.
-struct StoredColumns<Row: Identifiable>: RawRepresentable {
-    var value = TableColumnCustomization<Row>()
-
-    init() {}
-
-    init?(rawValue: String) {
-        guard let data = rawValue.data(using: .utf8),
-              let decoded = try? JSONDecoder().decode(TableColumnCustomization<Row>.self, from: data) else { return nil }
-        value = decoded
+/// Which table columns are shown and in what order, saved in UserDefaults. Widths aren't: ones chosen in a
+/// large window would push the last columns out of a small one.
+enum StoredColumns {
+    static func load<Row: Identifiable>(_ key: String) -> TableColumnCustomization<Row> {
+        guard let text = UserDefaults.standard.string(forKey: key),
+              let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)),
+              let data = try? JSONSerialization.data(withJSONObject: withoutWidths(object)),
+              let columns = try? JSONDecoder().decode(TableColumnCustomization<Row>.self, from: data) else { return .init() }
+        return columns
     }
 
-    var rawValue: String {
-        (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    static func save<Row: Identifiable>(_ columns: TableColumnCustomization<Row>, _ key: String) {
+        guard let data = try? JSONEncoder().encode(columns) else { return }
+        UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: key)
+    }
+
+    private static func withoutWidths(_ object: Any) -> Any {
+        if let list = object as? [Any] { return list.map(withoutWidths) }
+        guard let fields = object as? [String: Any] else { return object }
+        return fields.filter { $0.key != "currentWidth" }.mapValues(withoutWidths)
     }
 }
 
@@ -208,12 +217,12 @@ struct AppDetailView: View {
                     actions(app)
                     Grid(horizontalSpacing: PulseSpacing.small, verticalSpacing: PulseSpacing.small) {
                         GridRow {
-                            stat(.cpu, "CPU", PulseFormat.percent(app.cpuPercent))
-                            stat(.memory, "Memory", PulseFormat.bytes(app.memoryBytes))
+                            InspectorStat(.cpu, "CPU", PulseFormat.percent(app.cpuPercent))
+                            InspectorStat(.memory, "Memory", PulseFormat.bytes(app.memoryBytes))
                         }
                         GridRow {
-                            stat(nil, "CPU time", PulseFormat.cpuTime(app.cpuTime))
-                            stat(.energy, "Power", app.energyRate >= 0.001 ? PulseFormat.power(app.energyRate) : "—")
+                            InspectorStat(nil, "CPU time", PulseFormat.cpuTime(app.cpuTime))
+                            InspectorStat(.energy, "Power", app.energyRate >= 0.001 ? PulseFormat.power(app.energyRate) : "—")
                         }
                     }
                 } else {
@@ -278,35 +287,27 @@ struct AppDetailView: View {
         .controlSize(.regular)
     }
 
-    private func stat(_ kind: MetricKind?, _ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
-            HStack(spacing: PulseSpacing.xs) {
-                if let kind { Circle().fill(kind.color).frame(width: 6, height: 6) }
-                Text(title).font(PulseType.sectionLabel).foregroundStyle(.secondary)
-            }
-            Text(value).font(PulseType.metricMedium).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(PulseSpacing.medium)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: PulseRadius.tile, style: .continuous))
-        .accessibilityElement(children: .combine)
-    }
-
     private var historySection: some View {
         VStack(alignment: .leading, spacing: PulseSpacing.small) {
-            HStack {
-                Text("Usage").font(PulseType.headline)
-                Spacer()
+            HStack(spacing: PulseSpacing.small) {
                 Picker("Metric", selection: $metric) {
                     ForEach(RankMetric.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented).labelsHidden().fixedSize()
+                Spacer(minLength: 0)
+                Picker("Range", selection: $span) {
+                    ForEach(HistoryRange.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.menu).labelsHidden().fixedSize()
             }
-            HistoryRangePicker(range: $span).labelsHidden()
             if history.isEmpty {
+                // The chart's own height, so choosing another range doesn't move what's below.
                 Text(span.isHourly ? "Hourly summaries appear once Pulse has run past the end of an hour."
                                    : "History appears after Pulse has recorded this app for a minute.")
-                    .font(PulseType.detail).foregroundStyle(.secondary)
+                    .font(PulseType.detail).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .padding(PulseSpacing.medium)
+                    .frame(maxWidth: .infinity, minHeight: 140)
+                    .background(.background.secondary, in: RoundedRectangle(cornerRadius: PulseRadius.tile, style: .continuous))
             } else {
                 let now = Date()
                 TimelineChart(
@@ -346,24 +347,7 @@ struct AppDetailView: View {
                     .font(PulseType.detail)
             }
             ForEach(model.processes(of: app).prefix(40)) { process in
-                HStack(spacing: PulseSpacing.small) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(process.name).font(PulseType.detail).lineLimit(1).truncationMode(.middle)
-                        Text(verbatim: ([process.detail, process.workingDirectory.map(ProcessDetails.abbreviatingHome),
-                                         "PID \(process.pid)"] as [String?]).compactMap { $0 }.joined(separator: " · "))
-                            .font(PulseType.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    }
-                    Spacer()
-                    Text(PulseFormat.percent(process.cpuPercent)).font(PulseType.metricInline)
-                        .frame(width: 48, alignment: .trailing)
-                    Text(process.isAccessible ? PulseFormat.bytes(process.memoryBytes) : "—").font(PulseType.metricInline)
-                        .foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
-                }
-                .help(process.path ?? process.name)
-                .contextMenu {
-                    Button("Quit Process…") { model.requestQuit(.processes([process])) }
-                        .disabled(process.restriction != .none)
-                }
+                AppProcessRow(process: process)
             }
         }
     }
@@ -375,5 +359,42 @@ struct AppDetailView: View {
         let now = Date()
         launches = (try? await store.launches(appKey: appKey, DateInterval(start: now.addingTimeInterval(-86_400), end: now))) ?? []
         history = (try? await store.appSeries(appKey: appKey, DateInterval(start: now.addingTimeInterval(-span.seconds), end: now))) ?? []
+    }
+}
+
+/// One of the app's processes in its inspector. Quit takes the memory figure's place while pointing at it.
+private struct AppProcessRow: View {
+    @Environment(PulseModel.self) private var model
+    @State private var hovering = false
+    let process: ProcessSample
+
+    var body: some View {
+        let showsQuit = hovering && process.restriction == .none
+        HStack(spacing: PulseSpacing.small) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(process.name).font(PulseType.detail).lineLimit(1).truncationMode(.middle)
+                Text(verbatim: ([process.detail, process.workingDirectory.map(ProcessDetails.abbreviatingHome),
+                                 "PID \(process.pid)"] as [String?]).compactMap { $0 }.joined(separator: " · "))
+                    .font(PulseType.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: PulseSpacing.xs)
+            Text(process.isAccessible ? PulseFormat.percent(process.cpuPercent) : "—").font(PulseType.metricInline)
+                .frame(width: 48, alignment: .trailing)
+            Text(process.isAccessible ? PulseFormat.bytes(process.memoryBytes) : "—").font(PulseType.metricInline)
+                .foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
+                .opacity(showsQuit ? 0 : 1)
+                .overlay(alignment: .trailing) {
+                    if showsQuit { Button("Quit…") { model.requestQuit(.processes([process])) }.controlSize(.small) }
+                }
+        }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .help(process.path ?? process.name)
+        .contextMenu {
+            Button("Quit Process…") { model.requestQuit(.processes([process])) }
+                .disabled(process.restriction != .none)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: "Quit") { if process.restriction == .none { model.requestQuit(.processes([process])) } }
     }
 }

@@ -18,7 +18,7 @@ enum DebugSnapshots {
             // Park the window off-screen (it still renders) so the person at the Mac isn't disturbed.
             for attempt in 0..<40 {
                 if let window = mainWindow() {
-                    park(window, size: NSSize(width: 1280, height: 820))
+                    park(window, size: windowSize)
                 } else if attempt == 8 {
                     model.openWindowAction?(WindowID.main) // macOS doesn't open it when launched from a script
                 }
@@ -30,8 +30,16 @@ enum DebugSnapshots {
             // `--appearance light` or `dark` captures just one.
             let arguments = ProcessInfo.processInfo.arguments
             let only = arguments.firstIndex(of: "--appearance").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] where only == nil || (only == "dark") == (appearance == .darkAqua) {
-                let suffix = appearance == .aqua ? "light" : "dark"
+            // `--contrast` captures with Increase Contrast's appearances, without changing the Mac's setting.
+            let isHighContrast = arguments.contains("--contrast")
+            for isDark in [false, true] where only == nil || (only == "dark") == isDark {
+                let suffix = isDark ? "dark" : "light"
+                let appearance: NSAppearance.Name = switch (isDark, isHighContrast) {
+                case (false, false): .aqua
+                case (true, false): .darkAqua
+                case (false, true): .accessibilityHighContrastAqua
+                case (true, true): .accessibilityHighContrastDarkAqua
+                }
                 // Set app-wide, as system dark mode does. Setting only the window's appearance left
                 // SwiftUI content light in earlier captures.
                 NSApp.appearance = NSAppearance(named: appearance)
@@ -50,11 +58,19 @@ enum DebugSnapshots {
                             .max { $0.memoryBytes < $1.memoryBytes }?.key
                     }
                     if name == "storage", model.storage.lastScan == nil {
+                        try? await Task.sleep(for: .seconds(1))
+                        capture(window, to: folder.appending(path: "storage-start-\(suffix).png"))
                         model.storage.scan()
                         while model.storage.isScanning { try? await Task.sleep(for: .milliseconds(200)) }
                     }
                     try? await Task.sleep(for: .seconds(2))
                     capture(window, to: folder.appending(path: "\(name)-\(suffix).png"))
+                    if ["processes", "history", "storage"].contains(name) {
+                        model.selectsForCapture = true
+                        try? await Task.sleep(for: .seconds(2))
+                        capture(window, to: folder.appending(path: "\(name)-selected-\(suffix).png"))
+                        model.selectsForCapture = false
+                    }
                 }
                 render(MenuBarPanel().environment(model).environment(model.settings), width: PulseLayout.menuBarPanelWidth, appearance: appearance,
                        to: folder.appending(path: "menubar-\(suffix).png"))
@@ -80,8 +96,16 @@ enum DebugSnapshots {
             SampleHistory.removeTemporaryStore()
             print("Last reading: \(latest.date), baseline \(latest.isBaseline), CPU \(latest.system.cpu.total), minutes seen \(model.live.count)")
             NSApp.appearance = nil
-            model.quitPulse()
+            NSApp.terminate(nil)
         }
+    }
+
+    /// `--window 900x600` captures at another size.
+    private static var windowSize: NSSize {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "--window"), index + 1 < arguments.count else { return NSSize(width: 1280, height: 820) }
+        let parts = arguments[index + 1].split(separator: "x").compactMap { Double($0) }
+        return parts.count == 2 ? NSSize(width: parts[0], height: parts[1]) : NSSize(width: 1280, height: 820)
     }
 
     private static func mainWindow() -> NSWindow? {
@@ -93,7 +117,7 @@ enum DebugSnapshots {
     }
 
     private static func render(_ view: some View, width: CGFloat, appearance: NSAppearance.Name, to url: URL) {
-        let host = NSHostingView(rootView: view.frame(width: width))
+        let host = NSHostingView(rootView: view.frame(width: width).captureContrast())
         host.appearance = NSAppearance(named: appearance)
         let size = host.fittingSize
         let window = NSWindow(contentRect: NSRect(x: -6000, y: 200, width: size.width, height: size.height),
@@ -124,6 +148,18 @@ enum DebugSnapshots {
             return
         }
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+    }
+}
+
+extension View {
+    /// SwiftUI reads Increase Contrast from the Mac's setting, not the window's appearance, so `--contrast`
+    /// sets it for thicker outlines and solid surfaces too.
+    @ViewBuilder func captureContrast() -> some View {
+        if CommandLine.arguments.contains("--contrast") {
+            environment(\._colorSchemeContrast, .increased)
+        } else {
+            self
+        }
     }
 }
 #endif

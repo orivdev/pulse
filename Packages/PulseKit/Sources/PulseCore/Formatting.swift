@@ -10,6 +10,15 @@ public enum PulseFormat {
         bytes(UInt64(max(value, 0)))
     }
 
+    /// Disk space, rounded for reading: "8.4 GB", "142 GB", "1.2 TB".
+    public static func space(_ value: UInt64) -> String {
+        for (unit, name) in [(1_099_511_627_776.0, "TB"), (bytesPerGigabyte, "GB")] where Double(value) >= unit {
+            let amount = Double(value) / unit
+            return amount.formatted(.number.precision(.fractionLength(amount < 100 ? 0...1 : 0...0))) + " " + name
+        }
+        return bytes(value)
+    }
+
     /// "0%", "3.4%", "12%", "250%".
     public static func percent(_ value: Double) -> String {
         if value <= 0 { return "0%" }
@@ -34,6 +43,11 @@ public enum PulseFormat {
         if milliwatts <= 0 { return "0 W" }
         if watts < 1 { return milliwatts.formatted() + " mW" }
         return watts.formatted(.number.precision(.fractionLength(1))) + " W"
+    }
+
+    /// For chart axes: "10 W" rather than "10.0 W".
+    public static func powerTick(_ watts: Double) -> String {
+        watts > 0 && watts == watts.rounded() ? "\(Int(watts)) W" : power(watts)
     }
 
     /// Energy in watt-hours: "850 mWh", "12.4 Wh", "1.2 kWh".

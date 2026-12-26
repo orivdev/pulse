@@ -42,13 +42,17 @@ struct MenuBarPanel: View {
         VStack(alignment: .leading, spacing: PulseSpacing.medium) {
             header(system)
             if model.isMonitoringPaused { pausedNotice }
-            vitals(system)
             if let item = model.attention.first {
-                AttentionRow(item: item)
-                    .padding(PulseSpacing.small)
-                    .background(StatusLevel(item).color.opacity(0.1),
-                                in: RoundedRectangle(cornerRadius: PulseRadius.tile, style: .continuous))
+                VStack(alignment: .leading, spacing: PulseSpacing.xs) {
+                    AttentionNotice(item: item, isCompact: true)
+                    if model.attention.count > 1 {
+                        Button("+\(model.attention.count - 1) more in Overview") { model.openMainWindow(section: .overview) }
+                            .buttonStyle(.link).font(PulseType.caption)
+                    }
+                }
             }
+            // Dimmed while paused: these are the last readings, not live ones.
+            vitals(system).opacity(model.isMonitoringPaused ? 0.7 : 1)
             VStack(alignment: .leading, spacing: PulseSpacing.xs) {
                 HStack {
                     Text("Top apps").font(PulseType.sectionLabel).foregroundStyle(.secondary)
@@ -69,7 +73,8 @@ struct MenuBarPanel: View {
         .padding(PulseSpacing.large)
         .frame(width: PulseLayout.menuBarPanelWidth)
         .quitConfirmation()
-        .overlay(alignment: .bottom) { ToastView() }
+        // Clear of the buttons below.
+        .overlay(alignment: .bottom) { ToastView().padding(.bottom, 36) }
         .onAppear { model.setVisible(true, surface: "menu") }
         .onDisappear { model.setVisible(false, surface: "menu") }
     }
@@ -85,6 +90,8 @@ struct MenuBarPanel: View {
                 StatusBadge(StatusLevel(first), text: badgeText(first))
             } else if system.memory.pressure != .normal {
                 StatusBadge(StatusLevel(pressure: system.memory.pressure), text: "Memory \(system.memory.pressure.label.lowercased())")
+            } else if !isReady {
+                Text("Measuring…").font(PulseType.caption).foregroundStyle(.secondary)
             } else {
                 Label("All good", systemImage: StatusLevel.normal.symbol)
                     .font(PulseType.caption)
@@ -93,6 +100,8 @@ struct MenuBarPanel: View {
             }
         }
     }
+
+    private var isReady: Bool { model.snapshot.date != .distantPast }
 
     private func badgeText(_ item: AttentionItem) -> String {
         switch item.kind {
@@ -103,16 +112,11 @@ struct MenuBarPanel: View {
     }
 
     private var pausedNotice: some View {
-        HStack {
-            if let until = model.monitoringPausedUntil, until != .distantFuture {
-                Text("Paused until \(until.formatted(date: .omitted, time: .shortened)). These are the last readings.")
-            } else {
-                Text("Monitoring is paused. These are the last readings.")
-            }
-            Spacer()
-            Button("Resume") { model.resumeMonitoring() }.controlSize(.small)
+        let until = model.monitoringPausedUntil.flatMap { $0 == .distantFuture ? nil : $0 }
+        return NoticeBanner(tone: .calm, title: until.map { "Paused until \($0.formatted(date: .omitted, time: .shortened))" } ?? "Monitoring is paused",
+                            detail: "Showing the last readings.") {
+            Button("Resume") { model.resumeMonitoring() }.buttonStyle(.borderedProminent).controlSize(.small)
         }
-        .font(PulseType.detail).foregroundStyle(.secondary)
     }
 
     private func vitals(_ system: SystemStats) -> some View {
@@ -121,7 +125,7 @@ struct MenuBarPanel: View {
             HStack(alignment: .center, spacing: PulseSpacing.medium) {
                 VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
                     Text("CPU").font(PulseType.sectionLabel).foregroundStyle(.secondary)
-                    Text(PulseFormat.percent(system.cpu.total)).font(PulseType.metricMedium)
+                    Text(isReady ? PulseFormat.percent(system.cpu.total) : "—").font(PulseType.metricMedium)
                 }
                 .frame(width: 64, alignment: .leading)
                 Sparkline(values: recent, color: MetricKind.cpu.color,
@@ -142,31 +146,35 @@ struct MenuBarPanel: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Memory").font(PulseType.sectionLabel).foregroundStyle(.secondary)
                         .frame(width: 64, alignment: .leading)
-                    Text("\(PulseFormat.bytes(system.memory.used)) of \(PulseFormat.bytes(system.memory.total))")
+                    Text(isReady ? "\(PulseFormat.bytes(system.memory.used)) of \(PulseFormat.bytes(system.memory.total))" : "—")
                         .font(PulseType.bodyEmphasized).monospacedDigit()
                     Spacer()
                     Text("Pressure \(system.memory.pressure.label.lowercased())")
-                        .font(PulseType.caption).foregroundStyle(.secondary)
+                        .font(PulseType.caption)
+                        .foregroundStyle(system.memory.pressure == .normal ? AnyShapeStyle(.secondary)
+                                                                           : AnyShapeStyle(StatusLevel(pressure: system.memory.pressure).color))
                 }
                 MemoryCompositionBar(memory: system.memory)
             }
             .accessibilityElement(children: .combine)
 
-            Text(telemetry(system))
-                .font(PulseType.caption).foregroundStyle(.secondary).monospacedDigit()
-                .lineLimit(1)
+            HStack(spacing: PulseSpacing.small) {
+                Text("↓ \(PulseFormat.rate(system.networkInRate))  ↑ \(PulseFormat.rate(system.networkOutRate))")
+                Spacer(minLength: PulseSpacing.small)
+                Text(powerText(system))
+                // Warm is normal for a working Mac, so heat only earns space once macOS slows things down.
+                if system.thermal >= .serious {
+                    Text(system.thermal.label).foregroundStyle(StatusLevel(thermal: system.thermal).color)
+                }
+            }
+            .font(PulseType.caption).foregroundStyle(.secondary).monospacedDigit()
+            .lineLimit(1)
         }
     }
 
-    private func telemetry(_ system: SystemStats) -> String {
-        var parts = ["↓ \(PulseFormat.rate(system.networkInRate))  ↑ \(PulseFormat.rate(system.networkOutRate))"]
-        if let battery = system.battery {
-            parts.append("Battery \(Int((battery.level * 100).rounded()))%\(battery.isCharging ? " charging" : "")")
-        }
-        if let power = system.power { parts.append(PulseFormat.power(power)) }
-        // Temperature only earns space when it's worth knowing about.
-        if system.thermal != .nominal { parts.append("Thermal \(system.thermal.label.lowercased())") }
-        return parts.joined(separator: "  ·  ")
+    private func powerText(_ system: SystemStats) -> String {
+        [system.battery.map { "\($0.isCharging ? "Charging, " : "Battery ")\(Int(($0.level * 100).rounded()))%" },
+         system.power.map(PulseFormat.power)].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var footer: some View {
@@ -189,7 +197,7 @@ struct MenuBarPanel: View {
                 }
                 PauseMonitoringMenu(model: model)
                 Divider()
-                Button("Quit Oriv Pulse") { model.quitPulse() }
+                Button("Quit Oriv Pulse") { NSApp.terminate(nil) }
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -219,6 +227,11 @@ private struct MenuBarAppList: View {
             ForEach(shown) { app in
                 MenuBarAppRow(app: app, metric: metric)
             }
+            if shown.isEmpty {
+                Text(model.snapshot.date == .distantPast ? "Measuring…" : "Nothing to show yet.")
+                    .font(PulseType.detail).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+            }
         }
         .onHover { inside in frozenOrder = inside ? shown.map(\.key) : nil }
         .onChange(of: metric) { frozenOrder = nil }
@@ -231,6 +244,9 @@ private struct MenuBarAppRow: View {
     @State private var confirming = false
     let app: AppSample
     let metric: RankMetric
+
+    /// Quit takes the second number's place while pointing at the row, as in the main window.
+    private var showsQuit: Bool { hovering && app.isControllable }
 
     var body: some View {
         HStack(spacing: PulseSpacing.small) {
@@ -252,22 +268,23 @@ private struct MenuBarAppRow: View {
                 Text(metric == .memory ? PulseFormat.percent(app.cpuPercent) : PulseFormat.bytes(app.memoryBytes))
                     .font(PulseType.metricInline).foregroundStyle(.secondary)
                     .frame(width: 60, alignment: .trailing)
-                Button {
-                    confirming = true
-                } label: {
-                    Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical)
-                }
-                .buttonStyle(.borderless)
-                .disabled(!app.isControllable)
-                .opacity(hovering && app.isControllable ? 1 : 0)
-                .help("Quit \(app.name)")
-                .accessibilityHidden(true)
+                    .opacity(showsQuit ? 0 : 1)
+                    .overlay(alignment: .trailing) {
+                        if showsQuit {
+                            Button("Quit…") { confirming = true }
+                                .controlSize(.small)
+                                .help("Quit \(app.name)")
+                                .accessibilityHidden(true)
+                        }
+                    }
             }
         }
-        .padding(.vertical, PulseSpacing.xxs + 1)
+        .frame(height: 24)
+        // The highlight reaches past the text, so names and numbers line up with everything above.
         .padding(.horizontal, PulseSpacing.xs)
         .background(hovering ? Color.primary.opacity(0.06) : .clear,
                     in: RoundedRectangle(cornerRadius: PulseRadius.badge, style: .continuous))
+        .padding(.horizontal, -PulseSpacing.xs)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { if !confirming { model.showApp(app.key) } }
@@ -325,7 +342,7 @@ enum MenuBarGraph {
 /// CPU over memory in two short lines, for menu bars with little room (such as beside a notch).
 /// A template image of fixed width, so changing digits never shift other menu bar items.
 enum StackedReading {
-    static let size = NSSize(width: 43, height: 20)
+    static let size = NSSize(width: 46, height: 20)
 
     static func image(cpu: String, memory: String) -> NSImage {
         let image = NSImage(size: size, flipped: true) { rect in

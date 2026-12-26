@@ -14,7 +14,7 @@ struct SettingsView: View {
             Tab("Privacy", systemImage: "hand.raised") { PrivacySettings() }
         }
         .frame(width: 560)
-        .frame(minHeight: 420)
+        .frame(minHeight: 500)
         .background { WindowVisibilityReader { model.setVisible($0, surface: "settings") } }
     }
 }
@@ -177,16 +177,25 @@ private struct AlertSettings: View {
             } footer: {
                 Text("100% is one full CPU core, the same scale Activity Monitor uses.")
             }
+            .disabled(!settings.alertRules.isEnabled)
             Section("Memory") {
                 Toggle("Alert when memory pressure stays elevated", isOn: $settings.alertRules.memoryPressureAlerts)
             }
-            Section("Quiet hours") {
+            .disabled(!settings.alertRules.isEnabled)
+            Section {
                 Toggle("Don't send alerts during quiet hours", isOn: $settings.alertRules.quietHoursEnabled)
                 if settings.alertRules.quietHoursEnabled {
                     DatePicker("From", selection: minutesBinding(\.quietStart), displayedComponents: .hourAndMinute)
                     DatePicker("To", selection: minutesBinding(\.quietEnd), displayedComponents: .hourAndMinute)
                 }
+            } header: {
+                Text("Quiet hours")
+            } footer: {
+                if settings.alertRules.quietHoursEnabled, settings.alertRules.quietEnd <= settings.alertRules.quietStart {
+                    Text("Ends the next day. Pulse still shows problems in its window and menu.")
+                }
             }
+            .disabled(!settings.alertRules.isEnabled)
             if !settings.alertRules.mutedAppKeys.isEmpty {
                 Section("Muted apps") {
                     ForEach(settings.alertRules.mutedAppKeys.sorted(), id: \.self) { key in
@@ -243,19 +252,18 @@ struct PrivacySettings: View {
                         LabeledContent(connection.transport) { Text(connection.remote).monospacedDigit().textSelection(.enabled) }
                     }
                 }
-                Text("Oriv Pulse has no accounts, analytics or tracking, and everything it measures stays on this Mac. Its only connection is to oriv.dev, to check for updates, and only if you allow it (General ▸ Updates). Pulse checks its own connections every few seconds and lists any it finds here. You can confirm this independently with a firewall such as LuLu or Little Snitch.")
-                    .font(PulseType.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             } header: {
                 Text("Network")
+            } footer: {
+                Text("Oriv Pulse has no accounts, analytics or tracking, and everything it measures stays on this Mac. Its only connection is to oriv.dev, to check for updates, and only if you allow it (General ▸ Updates). Pulse checks its own connections every few seconds and lists any it finds here. You can confirm this independently with a firewall such as LuLu or Little Snitch.")
             }
-            Section("History") {
+            Section {
                 Toggle("Record usage history", isOn: $settings.recordHistory)
                 LabeledContent("Stored at") {
                     Button(model.store.map { ($0.url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath } ?? "Unavailable") {
                         if let url = model.store?.url { NSWorkspace.shared.activateFileViewerSelecting([url]) }
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(.link).lineLimit(1).truncationMode(.middle)
                     .help("Show in Finder")
                 }
                 LabeledContent("Size", value: PulseFormat.bytes(model.store?.sizeOnDisk() ?? 0))
@@ -265,13 +273,14 @@ struct PrivacySettings: View {
                     }
                 }
                 .onChange(of: settings.historyDays) { model.applyRetention() }
-                Text("Minute-by-minute detail is kept for 24 hours; hourly summaries, alerts and app launches for the time you choose. Choosing a shorter time deletes older history straight away.")
-                    .font(PulseType.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
                 if let error = model.storeError {
                     Text(error).font(PulseType.caption).foregroundStyle(StatusLevel.critical.color)
                 }
                 Button("Delete All History…", role: .destructive) { confirmDelete = true }
+            } header: {
+                Text("History")
+            } footer: {
+                Text("Minute-by-minute detail is kept for 24 hours; hourly summaries, alerts and app launches for the time you choose. Choosing a shorter time deletes older history straight away.")
             }
             Section("Pulse's own usage") {
                 if let own = model.ownUsage {
@@ -296,8 +305,10 @@ private struct MenuBarPreview: View {
 
     var body: some View {
         let reading = model.menuBarReading
-        let cpu = PulseFormat.wholePercent(reading.cpu)
-        let memory = "\(Int(reading.memoryFraction * 100))%"
+        // Before the first reading, show what the option looks like rather than zeros.
+        let isReady = model.snapshot.date != .distantPast
+        let cpu = isReady ? PulseFormat.wholePercent(reading.cpu) : "24%"
+        let memory = isReady ? "\(Int(reading.memoryFraction * 100))%" : "68%"
         let text: Text = switch display {
         case .iconOnly: Text("\(Image("MenuBarIcon"))")
         case .cpu: Text("\(Image("MenuBarIcon")) \(cpu)")

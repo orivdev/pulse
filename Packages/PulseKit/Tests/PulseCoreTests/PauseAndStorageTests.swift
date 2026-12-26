@@ -79,6 +79,24 @@ import Testing
         #expect(items[0].category == .largeFiles)
     }
 
+    /// A real move: the folder leaves its place and arrives in the Trash with its contents, so it can be put back.
+    @Test func movesAScannedItemToTheTrash() throws {
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let cache = home.appending(path: "Library/Caches/dev.test.app")
+        try write(400_000, to: cache.appending(path: "a"))
+        try write(400_000, to: home.appending(path: "Library/Caches/dev.test.other/b"))
+        let items = StorageScanner.scan(home: home, minimumBytes: 100_000)
+        let item = try #require(items.first { $0.name == "dev.test.app" })
+
+        let trashed = try #require(try StorageScanner.moveToTrash(item))
+        defer { try? FileManager.default.removeItem(at: trashed) }
+        #expect(!FileManager.default.fileExists(atPath: cache.path))
+        #expect(trashed.pathComponents.contains { $0.hasPrefix(".Trash") })
+        #expect(try Data(contentsOf: trashed.appending(path: "a")).count == 400_000)
+        #expect(FileManager.default.fileExists(atPath: home.appending(path: "Library/Caches/dev.test.other/b").path))
+    }
+
     @Test func refusesItemsThatChangedOrMoved() throws {
         let home = try home()
         defer { try? FileManager.default.removeItem(at: home) }

@@ -9,12 +9,15 @@ struct MacStatusView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PulseSpacing.small) {
-            HStack {
+            HStack(spacing: PulseSpacing.xs) {
+                Image("MenuBarIcon").foregroundStyle(PulseColor.brand).accessibilityHidden(true)
                 Text("Mac").font(PulseType.headline)
-                Spacer()
+                if isWide { status.padding(.leading, PulseSpacing.xs) }
+                Spacer(minLength: 0)
                 // Widgets aren't live, so say when this was measured.
                 Text(reading.date, style: .time).font(PulseType.caption).foregroundStyle(.secondary)
             }
+            if !isWide { status }
             Spacer(minLength: 0)
             if isWide {
                 Grid(horizontalSpacing: PulseSpacing.xl, verticalSpacing: PulseSpacing.medium) {
@@ -32,6 +35,20 @@ struct MacStatusView: View {
         }
     }
 
+    /// The most serious lasting problem. CPU isn't judged: this is a one-second reading shown for 15 minutes.
+    private var status: some View {
+        let disk = reading.disk.map { StatusLevel(diskFreeFraction: $0.freeFraction) } ?? .normal
+        let memory = StatusLevel(pressure: reading.memory.pressure)
+        let level = max(disk, memory)
+        let text = level == .normal ? "All good"
+            : memory == level ? "Memory \(reading.memory.pressure.label.lowercased())"
+            : level == .critical ? "Disk almost full" : "Low storage"
+        return Label(text, systemImage: level.symbol)
+            .font(PulseType.caption.weight(level == .normal ? .regular : .semibold))
+            .foregroundStyle(level == .normal ? AnyShapeStyle(.secondary) : AnyShapeStyle(level.color))
+            .lineLimit(1)
+    }
+
     private var cpu: some View {
         meter(.cpu, value: PulseFormat.wholePercent(reading.cpuPercent), fraction: reading.cpuPercent / 100)
     }
@@ -42,37 +59,36 @@ struct MacStatusView: View {
 
     @ViewBuilder private var storage: some View {
         if let disk = reading.disk, disk.total > 0 {
-            meter(.disk, value: "\(PulseFormat.gigabytes((Double(disk.free) / PulseFormat.bytesPerGigabyte).rounded())) free", fraction: 1 - Double(disk.free) / Double(disk.total))
+            let free = PulseFormat.space(disk.free)
+            meter(title: isWide ? "Storage" : "Free", color: MetricKind.disk.color, value: isWide ? "\(free) free" : free,
+                  fraction: 1 - disk.freeFraction)
         }
     }
 
     @ViewBuilder private var battery: some View {
         if let battery = reading.battery {
-            meter(title: "Battery", symbol: battery.isCharging ? "battery.100percent.bolt" : "battery.75percent",
-                  color: MetricKind.energy.color, value: "\(Int((battery.level * 100).rounded()))%", fraction: battery.level)
+            meter(title: battery.isCharging ? "Charging" : "Battery", color: MetricKind.energy.color, value: "\(Int((battery.level * 100).rounded()))%", fraction: battery.level)
         } else {
             // Desktop Macs have no battery: show memory pressure instead.
             let level = StatusLevel(pressure: reading.memory.pressure)
-            VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
-                Text("Memory pressure").font(PulseType.caption).foregroundStyle(.secondary)
-                Label(reading.memory.pressure.label, systemImage: level.symbol).font(PulseType.detail)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            meter(title: "Pressure", color: level.color, value: reading.memory.pressure.label,
+                  fraction: level == .normal ? 0.25 : level == .elevated ? 0.6 : 1)
         }
     }
 
     private func meter(_ kind: MetricKind, value: String, fraction: Double) -> some View {
-        meter(title: kind == .disk ? "Storage" : kind.title, symbol: kind.symbol, color: kind.color, value: value, fraction: fraction)
+        meter(title: kind.title, color: kind.color, value: value, fraction: fraction)
     }
 
-    private func meter(title: String, symbol: String, color: Color, value: String, fraction: Double) -> some View {
+    private func meter(title: String, color: Color, value: String, fraction: Double) -> some View {
         VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
-            HStack(spacing: PulseSpacing.xs) {
+            HStack(alignment: .firstTextBaseline, spacing: PulseSpacing.xs) {
                 Text(title).font(PulseType.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                Text(value).font(PulseType.caption.weight(.semibold)).monospacedDigit().lineLimit(1)
+                Text(value).font(isWide ? PulseType.metricMedium : PulseType.caption.weight(.semibold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
-            UsageBar(fraction: fraction, color: color)
+            UsageBar(fraction: fraction, color: color, height: 5)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)

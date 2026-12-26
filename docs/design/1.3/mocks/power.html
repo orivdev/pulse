@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Power — Oriv Pulse 1.3 Mock</title>
+<style>
+
+:root {
+  --bg-window: #FFFFFF;
+  --bg-canvas: #FFFFFF;
+  --bg-sidebar: rgba(244, 244, 247, 0.94);
+  --bg-card: #F5F5F7;
+  --bg-card-inner: #ECECF0;
+  --bg-inspector: #F8F8FA;
+  --bg-control: rgba(0, 0, 0, 0.055);
+  --bg-control-active: #FFFFFF;
+  --bg-row-hover: rgba(0, 0, 0, 0.042);
+  --bg-row-alt: rgba(0, 0, 0, 0.024);
+  --bg-row-selected: rgba(46, 106, 109, 0.13);
+  --bg-glass: rgba(250, 250, 252, 0.84);
+  --bg-popover: rgba(248, 248, 250, 0.92);
+  --badge-bg: rgba(0, 0, 0, 0.07);
+  --track: rgba(0, 0, 0, 0.09);
+  --gap-shade: rgba(0, 0, 0, 0.06);
+  --sep: rgba(0, 0, 0, 0.085);
+  --sep-strong: rgba(0, 0, 0, 0.14);
+  --text-primary: #1D1D1F;
+  --text-secondary: #5E5E63;
+  --text-tertiary: #8A8A8F;
+
+  /* Refined 1.3 WCAG AA/AAA Palette */
+  --brand: #2E6A6D;
+  --brand-fill: #2E6A6D;
+  --brand-on-fill: #FFFFFF;
+  --brand-soft: rgba(46, 106, 109, 0.12);
+  --cpu: #0A6CD6;
+  --memory: #7A3FC8;
+  --mem-wired: #3F3394;
+  --mem-compressed: #9B6CD4;
+  --mem-cached: rgba(60, 60, 67, 0.28);
+  --disk: #9E4D00;
+  --network: #00727A;
+  --energy: #B8327A;
+  --normal: #157432;
+  --normal-soft: rgba(21, 116, 50, 0.12);
+  --elevated: #8C5500;
+  --elevated-soft: rgba(140, 85, 0, 0.12);
+  --critical: #B72020;
+  --critical-soft: rgba(183, 32, 32, 0.12);
+
+  --shadow-control: 0 0.5px 1px rgba(0,0,0,0.08), 0 0 0 0.5px rgba(0,0,0,0.06);
+  --shadow-glass: 0 8px 24px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.08);
+  --shadow-sidebar: 0 0 0 0.5px rgba(0,0,0,0.08), 0 2px 10px rgba(0,0,0,0.04);
+}
+
+[data-theme="dark"] {
+  --bg-window: #1E1E20;
+  --bg-canvas: #1E1E20;
+  --bg-sidebar: rgba(38, 38, 41, 0.94);
+  --bg-card: #28282B;
+  --bg-card-inner: #323236;
+  --bg-inspector: #232326;
+  --bg-control: rgba(255, 255, 255, 0.08);
+  --bg-control-active: rgba(255, 255, 255, 0.16);
+  --bg-row-hover: rgba(255, 255, 255, 0.055);
+  --bg-row-alt: rgba(255, 255, 255, 0.03);
+  --bg-row-selected: rgba(124, 196, 192, 0.18);
+  --bg-glass: rgba(44, 44, 48, 0.84);
+  --bg-popover: rgba(38, 38, 42, 0.94);
+  --badge-bg: rgba(255, 255, 255, 0.10);
+  --track: rgba(255, 255, 255, 0.11);
+  --gap-shade: rgba(255, 255, 255, 0.065);
+  --sep: rgba(255, 255, 255, 0.09);
+  --sep-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #F5F5F7;
+  --text-secondary: #A1A1A6;
+  --text-tertiary: #737378;
+
+  --brand: #7CC4C0;
+  --brand-fill: #2E6A6D;
+  --brand-on-fill: #FFFFFF;
+  --brand-soft: rgba(124, 196, 192, 0.16);
+  --cpu: #4BA3FF;
+  --memory: #B58CFF;
+  --mem-wired: #8E80F5;
+  --mem-compressed: #DFCBFF;
+  --mem-cached: rgba(235, 235, 245, 0.28);
+  --disk: #FFA54A;
+  --network: #4FD1D9;
+  --energy: #FF7EB9;
+  --normal: #4CD964;
+  --normal-soft: rgba(76, 217, 100, 0.14);
+  --elevated: #FFC53D;
+  --elevated-soft: rgba(255, 197, 61, 0.14);
+  --critical: #FF7878;
+  --critical-soft: rgba(255, 120, 120, 0.14);
+
+  --shadow-control: 0 0.5px 1px rgba(0,0,0,0.3), 0 0 0 0.5px rgba(255,255,255,0.08);
+  --shadow-glass: 0 12px 32px rgba(0,0,0,0.45), 0 0 0 0.5px rgba(255,255,255,0.14);
+  --shadow-sidebar: 0 0 0 0.5px rgba(255,255,255,0.09), 0 4px 16px rgba(0,0,0,0.28);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  width: 100%; height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;
+  font-size: 13px; line-height: 1.38;
+  color: var(--text-primary);
+  background: var(--bg-window);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+.mono { font-variant-numeric: tabular-nums; }
+.t-window-title { font-size: 17px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; }
+.t-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.28; }
+.t-headline { font-size: 13px; font-weight: 600; line-height: 1.3; }
+.t-body { font-size: 13px; font-weight: 400; line-height: 1.38; }
+.t-detail { font-size: 12px; font-weight: 400; line-height: 1.35; }
+.t-caption { font-size: 11px; font-weight: 400; line-height: 1.35; }
+.t-section { font-size: 11px; font-weight: 600; line-height: 1.3; color: var(--text-secondary); }
+.t-badge { font-size: 10px; font-weight: 500; line-height: 1.2; }
+.t-metric-lg { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.t-metric-md { font-size: 18px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.t-metric-inline { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.c-sec { color: var(--text-secondary); }
+.c-ter { color: var(--text-tertiary); }
+.c-brand { color: var(--brand); }
+.c-cpu { color: var(--cpu); }
+.c-mem { color: var(--memory); }
+.c-disk { color: var(--disk); }
+.c-energy { color: var(--energy); }
+.c-normal { color: var(--normal); }
+.c-elevated { color: var(--elevated); }
+.c-critical { color: var(--critical); }
+
+/* macOS 26 Tahoe Window Shell */
+.app-shell {
+  display: flex;
+  width: 100%; height: 100%;
+  background: var(--bg-window);
+  overflow: hidden;
+}
+
+.sidebar-wrap {
+  width: 220px; flex-shrink: 0;
+  padding: 8px 0 8px 8px;
+  display: flex; flex-direction: column;
+}
+.compact .sidebar-wrap { width: 192px; }
+
+.sidebar {
+  flex: 1;
+  background: var(--bg-sidebar);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sidebar);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+
+.sidebar-top {
+  height: 44px; padding: 0 12px 0 14px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+
+.traffic-lights { display: flex; gap: 8px; align-items: center; }
+.tl { width: 12px; height: 12px; border-radius: 50%; }
+.tl-r { background: #FF5F57; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+.tl-y { background: #FEBC2E; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+.tl-g { background: #28C840; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+
+.icon-btn-ghost {
+  width: 26px; height: 26px; border-radius: 7px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-secondary);
+}
+
+.sidebar-nav { padding: 4px 10px 8px; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.sidebar-section-hdr {
+  font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+  padding: 8px 10px 4px; letter-spacing: 0.01em;
+}
+.nav-item {
+  height: 30px; padding: 0 10px; border-radius: 8px;
+  display: flex; align-items: center; gap: 9px;
+  font-size: 13px; font-weight: 450; color: var(--text-primary);
+}
+.nav-item .nav-ic { color: var(--text-secondary); }
+.nav-item.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 550;
+}
+.nav-item.active .nav-ic { color: var(--brand); }
+.nav-badge {
+  margin-left: auto;
+  min-width: 18px; height: 17px; padding: 0 5px;
+  border-radius: 999px;
+  background: var(--elevated-soft);
+  color: var(--elevated);
+  font-size: 10px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.nav-badge.crit { background: var(--critical-soft); color: var(--critical); }
+
+.sidebar-footer {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--sep);
+  display: flex; align-items: center; gap: 7px;
+  font-size: 11px; color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.compact .sidebar-footer { padding: 10px 10px 12px; font-size: 10.5px; gap: 6px; }
+.sidebar-footer .brand-glyph { width: 15px; height: 13px; color: var(--brand); flex-shrink: 0; }
+.sidebar-footer.paused { color: var(--brand); font-weight: 500; }
+
+/* Main column */
+.main-col {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column;
+  position: relative;
+}
+
+.toolbar {
+  height: 52px; flex-shrink: 0;
+  padding: 0 20px;
+  display: flex; align-items: center; gap: 12px;
+  border-bottom: 1px solid var(--sep);
+}
+.toolbar-titles { display: flex; flex-direction: column; min-width: 0; }
+.toolbar-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; }
+.toolbar-sub { font-size: 11px; color: var(--text-secondary); line-height: 1.25; font-variant-numeric: tabular-nums; }
+.toolbar-spacer { flex: 1; }
+.toolbar-group { display: flex; align-items: center; gap: 8px; }
+
+/* Tahoe pill controls */
+.seg {
+  display: inline-flex; align-items: center;
+  padding: 2px; border-radius: 999px;
+  background: var(--bg-control);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+}
+.seg-item {
+  height: 24px; padding: 0 11px; border-radius: 999px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 500; color: var(--text-secondary);
+  white-space: nowrap;
+}
+.seg-item.active {
+  background: var(--bg-control-active);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-control);
+}
+.seg-sm .seg-item { height: 21px; padding: 0 9px; font-size: 11px; }
+
+.pill-btn {
+  height: 28px; padding: 0 11px; border-radius: 999px;
+  background: var(--bg-control);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 500; color: var(--text-primary);
+  white-space: nowrap;
+}
+.pill-btn.icon-only { width: 28px; padding: 0; justify-content: center; }
+.pill-btn.active { background: var(--brand-soft); color: var(--brand); }
+
+.search-pill {
+  height: 28px; width: 204px; padding: 0 10px; border-radius: 999px;
+  background: var(--bg-control);
+  box-shadow: inset 0 0 0 0.5px var(--sep);
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--text-tertiary);
+  white-space: nowrap; overflow: hidden;
+}
+.search-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compact .search-pill { width: 148px; }
+
+.btn {
+  height: 26px; padding: 0 11px; border-radius: 7px;
+  background: var(--bg-control);
+  box-shadow: var(--shadow-control);
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  font-size: 12px; font-weight: 500; color: var(--text-primary);
+  white-space: nowrap;
+}
+.btn-sm { height: 22px; padding: 0 9px; font-size: 11px; border-radius: 6px; }
+.btn-lg { height: 34px; padding: 0 20px; font-size: 13px; font-weight: 550; border-radius: 9px; }
+.btn-primary {
+  background: var(--brand-fill); color: var(--brand-on-fill);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+}
+.btn-danger {
+  background: var(--critical); color: #FFFFFF;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+}
+.btn-link {
+  background: transparent; box-shadow: none; padding: 0; height: auto;
+  color: var(--brand); font-weight: 500; font-size: 12px;
+}
+.btn-icon { width: 26px; padding: 0; }
+.btn-disabled { opacity: 0.42; }
+
+/* Workspace body + optional inspector */
+.body-split {
+  flex: 1; min-height: 0;
+  display: flex; position: relative;
+}
+.scroll-area {
+  flex: 1; min-width: 0;
+  padding: 20px 24px 24px;
+  display: flex; flex-direction: column; gap: 16px;
+  overflow: hidden;
+}
+.compact .scroll-area { padding: 16px 18px 18px; gap: 14px; }
+
+/* Cards */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--sep);
+  border-radius: 14px;
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.card-tight { padding: 12px 14px; gap: 10px; }
+
+.card-hdr {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+}
+.card-hdr-titles { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+
+/* Badges */
+.status-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2.5px 7px; border-radius: 999px;
+  font-size: 10px; font-weight: 600; white-space: nowrap;
+}
+.status-badge.normal { background: var(--normal-soft); color: var(--normal); }
+.status-badge.elevated { background: var(--elevated-soft); color: var(--elevated); }
+.status-badge.critical { background: var(--critical-soft); color: var(--critical); }
+
+/* Bars */
+.usage-bar {
+  height: 5px; border-radius: 999px;
+  background: var(--track);
+  overflow: hidden; flex-shrink: 0;
+}
+.usage-bar-fill { height: 100%; border-radius: 999px; }
+
+.seg-bar {
+  height: 10px; border-radius: 5px;
+  background: var(--track);
+  display: flex; gap: 1.5px; overflow: hidden;
+}
+.seg-bar > div { height: 100%; }
+
+/* Summary KPI Strip (Power & History) */
+.kpi-strip {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
+}
+.kpi-strip-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.compact .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.compact .kpi-strip-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.compact .kpi-strip-5 .kpi-box { padding: 8px 10px; }
+.compact .kpi-strip-5 .kpi-val { font-size: 15px; }
+.kpi-box {
+  background: var(--bg-card);
+  border: 1px solid var(--sep);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: flex; flex-direction: column; gap: 3px;
+  min-width: 0;
+}
+.kpi-box.clickable { border-color: rgba(46,106,109,0.28); }
+[data-theme="dark"] .kpi-box.clickable { border-color: rgba(124,196,192,0.28); }
+.kpi-val {
+  font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.kpi-sub { font-size: 11px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Ranked App Row (flush right, zero dead margin!) */
+.rank-list { display: flex; flex-direction: column; gap: 2px; }
+.rank-row {
+  height: 30px; padding: 0 8px; margin: 0 -8px;
+  border-radius: 8px;
+  display: flex; align-items: center; gap: 8px;
+}
+.rank-row.hovered { background: var(--bg-row-hover); }
+.rank-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rank-count { font-size: 10px; color: var(--text-tertiary); font-weight: 500; flex-shrink: 0; }
+.rank-spacer { flex: 1; min-width: 8px; }
+.rank-bar { width: 56px; }
+.rank-v1 { width: 58px; text-align: right; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.rank-v2 { width: 64px; text-align: right; font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* Tables */
+.table-wrap {
+  flex: 1; min-width: 0;
+  display: flex; flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+.tbl-head {
+  height: 28px; padding: 0 16px;
+  border-bottom: 1px solid var(--sep);
+  display: flex; align-items: center; gap: 10px;
+  font-size: 11px; font-weight: 600; color: var(--text-secondary);
+}
+.tbl-body { flex: 1; overflow: hidden; padding: 4px 8px; display: flex; flex-direction: column; gap: 1px; }
+.tbl-row {
+  height: 29px; padding: 0 8px; border-radius: 6px;
+  display: flex; align-items: center; gap: 10px;
+  font-size: 12.5px;
+}
+.tbl-row:nth-child(even) { background: var(--bg-row-alt); }
+.tbl-row.selected { background: var(--bg-row-selected); }
+.tbl-cell { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tbl-num { text-align: right; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* Inspector */
+.inspector {
+  width: 336px; flex-shrink: 0;
+  background: var(--bg-inspector);
+  border-left: 1px solid var(--sep);
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 14px;
+  overflow: hidden;
+}
+.stat-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat-tile {
+  background: var(--bg-card);
+  border: 1px solid var(--sep);
+  border-radius: 10px;
+  padding: 10px 11px;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.stat-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+
+/* Floating Liquid Glass bar */
+.glass-bar {
+  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+  background: var(--bg-glass);
+  backdrop-filter: blur(20px) saturate(1.8);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  border: 1px solid var(--sep-strong);
+  box-shadow: var(--shadow-glass);
+  border-radius: 999px;
+  padding: 7px 14px;
+  display: inline-flex; align-items: center; gap: 10px;
+  z-index: 10;
+}
+.glass-div { width: 1px; height: 15px; background: var(--sep-strong); }
+
+/* Empty state */
+.empty-box {
+  flex: 1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; gap: 8px; padding: 28px 24px;
+}
+.empty-ic { color: var(--text-tertiary); margin-bottom: 4px; }
+.empty-msg { max-width: 360px; font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+.empty-actions { display: flex; gap: 8px; margin-top: 8px; }
+
+/* Notices / Banners */
+.notice-banner {
+  border-radius: 12px; padding: 11px 14px;
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid transparent;
+}
+.notice-elevated { background: var(--elevated-soft); border-color: rgba(140,85,0,0.18); }
+.notice-critical { background: var(--critical-soft); border-color: rgba(183,32,32,0.22); }
+.notice-calm { background: var(--brand-soft); border-color: rgba(46,106,109,0.20); }
+[data-theme="dark"] .notice-elevated { border-color: rgba(255,197,61,0.22); }
+[data-theme="dark"] .notice-critical { border-color: rgba(255,120,120,0.25); }
+[data-theme="dark"] .notice-calm { border-color: rgba(124,196,192,0.22); }
+
+/* Divider */
+.divider { height: 1px; background: var(--sep); flex-shrink: 0; }
+.muted-live { opacity: 0.68; }
+
+
+    .pwr-cols { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+    .pwr-stack { display: flex; flex-direction: column; gap: 14px; }
+    .awake-row { display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; margin: 0 -8px; border-radius: 8px; }
+    .awake-row.hov { background: var(--bg-row-hover); }
+    .fact-row { display: flex; justify-content: space-between; font-size: 12px; padding: 2px 0; }
+    .gap-key { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-tertiary); }
+    .gap-swatch { width: 10px; height: 10px; border-radius: 2.5px; background: var(--gap-shade); border: 1px solid var(--sep); }
+    
+</style>
+</head>
+<body data-theme="light">
+<div id="root" style="width:100%;height:100%;"></div>
+<script>
+const VIEWS = {"default": "<div class=\"app-shell\">\n          <div class=\"sidebar-wrap\">\n      <div class=\"sidebar\">\n        <div class=\"sidebar-top\">\n          <div class=\"traffic-lights\"><span class=\"tl tl-r\"></span><span class=\"tl tl-y\"></span><span class=\"tl tl-g\"></span></div>\n          <span class=\"icon-btn-ghost\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"14\" rx=\"2.5\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M9 5.5v13\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg></span>\n        </div>\n        <div class=\"sidebar-nav\">\n          <div class=\"sidebar-section-hdr\">This Mac</div>\n          <div class=\"nav-item\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><circle cx=\"12\" cy=\"13\" r=\"7.5\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><path d=\"M12 13l3.8-3.8\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"/><circle cx=\"12\" cy=\"13\" r=\"1.4\" fill=\"currentColor\"/></svg></span><span>Overview</span></div><div class=\"nav-item\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"4.5\" y=\"4.5\" width=\"6.2\" height=\"6.2\" rx=\"1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><rect x=\"13.3\" y=\"4.5\" width=\"6.2\" height=\"6.2\" rx=\"1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><rect x=\"4.5\" y=\"13.3\" width=\"6.2\" height=\"6.2\" rx=\"1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><rect x=\"13.3\" y=\"13.3\" width=\"6.2\" height=\"6.2\" rx=\"1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/></svg></span><span>Activity</span></div><div class=\"nav-item active\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M13.2 3.8L6.5 13h5l-1 7.2L17.5 11h-5l.7-7.2z\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linejoin=\"round\" fill=\"none\"/></svg></span><span>Power</span></div><div class=\"nav-item\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M4.8 12a7.2 7.2 0 1 0 2.1-5.1L4.8 9\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M4.8 5.2V9h3.8\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M12 8.2V12l2.6 1.8\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" fill=\"none\"/></svg></span><span>History</span></div><div class=\"nav-item\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M7 4.5v5a5 5 0 0 0 10 0v-5\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" fill=\"none\"/><path d=\"M12 14.5v2.5a3.5 3.5 0 0 0 7 0v-1.2\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" fill=\"none\"/><circle cx=\"19\" cy=\"14\" r=\"1.7\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/></svg></span><span>Insights</span></div><div class=\"nav-item\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"4\" y=\"6.5\" width=\"16\" height=\"11\" rx=\"2.4\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><path d=\"M4.5 13.5h15\" stroke=\"currentColor\" stroke-width=\"1.4\"/><circle cx=\"16.8\" cy=\"15.5\" r=\"0.9\" fill=\"currentColor\"/></svg></span><span>Storage</span></div>\n        </div>\n        <div class=\"sidebar-footer\"><span class=\"brand-glyph\"><svg width=\"100%\" height=\"100%\" viewBox=\"0 0 720 640\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"80\" stroke-linecap=\"butt\" stroke-linejoin=\"round\" style=\"display:block;\"><path d=\"M 255 320 H 201 C 127 320 81 351 81 399 C 81 450 126 482 193 482 C 262 482 286 449 318 393 L 402 247 C 434 191 458 158 527 158 C 594 158 639 190 639 241 C 639 289 593 320 519 320 H 465\"/></svg></span><span>Pulse · 0.8% CPU · 46 MB</span></div>\n      </div>\n    </div>\n          <div class=\"main-col\">\n            <div class=\"toolbar\">\n              <div class=\"toolbar-titles\">\n                <div class=\"toolbar-title\">Power</div>\n                <div class=\"toolbar-sub\">Measured by the battery’s power meter</div>\n              </div>\n              <div class=\"toolbar-spacer\"></div>\n              <div class=\"seg\"><span class=\"seg-item\">1h</span><span class=\"seg-item\">6h</span><span class=\"seg-item\">24h</span><span class=\"seg-item active\">7d</span><span class=\"seg-item\">30d</span></div>\n            </div>\n            <div class=\"scroll-area\">\n              <div class=\"kpi-strip\">\n                <div class=\"kpi-box\"><span class=\"t-section\">Mac power now</span><span class=\"kpi-val\">9.8 W</span><span class=\"kpi-sub\">Whole Mac · 1 min avg</span></div>\n                <div class=\"kpi-box\"><span class=\"t-section\">Average</span><span class=\"kpi-val\">12.2 W</span><span class=\"kpi-sub\">Over the last 7 days</span></div>\n                <div class=\"kpi-box\"><span class=\"t-section\">Energy used</span><span class=\"kpi-val\">1.2 kWh</span><span class=\"kpi-sub\">4d 5h recorded</span></div>\n                <div class=\"kpi-box\"><span class=\"t-section\">Battery</span><span class=\"kpi-val\">82% · Plugged in</span><span class=\"kpi-sub\">Health 94% · 118 cycles</span></div>\n              </div>\n              <div class=\"card\">\n                <div class=\"card-hdr\">\n                  <div class=\"card-hdr-titles\">\n                    <div class=\"t-title\">Mac power</div>\n                    <div class=\"t-detail c-sec\">The whole Mac, including the display. Average each hour.</div>\n                  </div>\n                  <span class=\"gap-key\"><span class=\"gap-swatch\"></span>Asleep or paused</span>\n                </div>\n                <svg viewBox=\"0 0 760 144\" preserveAspectRatio=\"none\" style=\"width:100%;height:144px;display:block;\"><defs><linearGradient id=\"tc_25481\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"var(--energy)\" stop-opacity=\"0.24\"/><stop offset=\"100%\" stop-color=\"var(--energy)\" stop-opacity=\"0.02\"/></linearGradient></defs><rect x=\"48.0\" y=\"10\" width=\"22.5\" height=\"112\" fill=\"var(--gap-shade)\"/><rect x=\"130.8\" y=\"10\" width=\"39.9\" height=\"112\" fill=\"var(--gap-shade)\"/><rect x=\"231.1\" y=\"10\" width=\"39.9\" height=\"112\" fill=\"var(--gap-shade)\"/><rect x=\"331.4\" y=\"10\" width=\"39.9\" height=\"112\" fill=\"var(--gap-shade)\"/><rect x=\"431.7\" y=\"10\" width=\"39.9\" height=\"112\" fill=\"var(--gap-shade)\"/><rect x=\"532.0\" y=\"10\" width=\"39.9\" height=\"112\" fill=\"var(--gap-shade)\"/><rect x=\"632.3\" y=\"10\" width=\"39.9\" height=\"112\" fill=\"var(--gap-shade)\"/><line x1=\"48\" y1=\"122.0\" x2=\"750\" y2=\"122.0\" stroke=\"var(--sep)\" stroke-width=\"1\"/><text x=\"40\" y=\"125.5\" text-anchor=\"end\" font-size=\"10\" fill=\"var(--text-tertiary)\" font-family=\"-apple-system,sans-serif\">0 W</text><line x1=\"48\" y1=\"66.0\" x2=\"750\" y2=\"66.0\" stroke=\"var(--sep)\" stroke-width=\"1\"/><text x=\"40\" y=\"69.5\" text-anchor=\"end\" font-size=\"10\" fill=\"var(--text-tertiary)\" font-family=\"-apple-system,sans-serif\">10 W</text><line x1=\"48\" y1=\"10.0\" x2=\"750\" y2=\"10.0\" stroke=\"var(--sep)\" stroke-width=\"1\"/><text x=\"40\" y=\"13.5\" text-anchor=\"end\" font-size=\"10\" fill=\"var(--text-tertiary)\" font-family=\"-apple-system,sans-serif\">20 W</text><line x1=\"98.1\" y1=\"10\" x2=\"98.1\" y2=\"122\" stroke=\"var(--sep)\" stroke-width=\"1\" stroke-dasharray=\"2.5 3\"/><text x=\"98.1\" y=\"140\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\" font-family=\"-apple-system,sans-serif\">Dec 19</text><line x1=\"198.4\" y1=\"10\" x2=\"198.4\" y2=\"122\" stroke=\"var(--sep)\" stroke-width=\"1\" stroke-dasharray=\"2.5 3\"/><text x=\"198.4\" y=\"140\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\" font-family=\"-apple-system,sans-serif\">Dec 20</text><line x1=\"298.7\" y1=\"10\" x2=\"298.7\" y2=\"122\" stroke=\"var(--sep)\" stroke-width=\"1\" stroke-dasharray=\"2.5 3\"/><text x=\"298.7\" y=\"140\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\" font-family=\"-apple-system,sans-serif\">Dec 21</text><line x1=\"399.0\" y1=\"10\" x2=\"399.0\" y2=\"122\" stroke=\"var(--sep)\" stroke-width=\"1\" stroke-dasharray=\"2.5 3\"/><text x=\"399.0\" y=\"140\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\" font-family=\"-apple-system,sans-serif\">Dec 22</text><line x1=\"499.3\" y1=\"10\" x2=\"499.3\" y2=\"122\" stroke=\"var(--sep)\" stroke-width=\"1\" stroke-dasharray=\"2.5 3\"/><text x=\"499.3\" y=\"140\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\" font-family=\"-apple-system,sans-serif\">Dec 23</text><line x1=\"599.6\" y1=\"10\" x2=\"599.6\" y2=\"122\" stroke=\"var(--sep)\" stroke-width=\"1\" stroke-dasharray=\"2.5 3\"/><text x=\"599.6\" y=\"140\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\" font-family=\"-apple-system,sans-serif\">Dec 24</text><line x1=\"699.9\" y1=\"10\" x2=\"699.9\" y2=\"122\" stroke=\"var(--sep)\" stroke-width=\"1\" stroke-dasharray=\"2.5 3\"/><text x=\"699.9\" y=\"140\" text-anchor=\"middle\" font-size=\"10\" fill=\"var(--text-tertiary)\" font-family=\"-apple-system,sans-serif\">Dec 25</text><path d=\"M 70.5 122.0 L 70.5 72.7 L 74.2 60.9 L 78.0 51.9 L 81.8 47.4 L 85.6 47.1 L 89.3 49.3 L 93.1 51.2 L 96.9 50.9 L 100.7 47.7 L 104.4 42.8 L 108.2 38.7 L 112.0 38.1 L 115.7 42.3 L 119.5 51.1 L 123.3 62.5 L 127.1 73.6 L 130.8 81.7 L 130.8 122.0 Z\" fill=\"url(#tc_25481)\"/><path d=\"M 70.5 72.7 L 74.2 60.9 L 78.0 51.9 L 81.8 47.4 L 85.6 47.1 L 89.3 49.3 L 93.1 51.2 L 96.9 50.9 L 100.7 47.7 L 104.4 42.8 L 108.2 38.7 L 112.0 38.1 L 115.7 42.3 L 119.5 51.1 L 123.3 62.5 L 127.1 73.6 L 130.8 81.7\" fill=\"none\" stroke=\"var(--energy)\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M 170.7 122.0 L 170.7 65.2 L 174.5 57.7 L 178.3 54.5 L 182.1 54.6 L 185.8 55.7 L 189.6 55.3 L 193.4 52.0 L 197.2 46.0 L 200.9 39.4 L 204.7 34.9 L 208.5 34.8 L 212.3 39.8 L 216.0 49.0 L 219.8 59.7 L 223.6 69.1 L 227.3 75.1 L 231.1 77.5 L 231.1 122.0 Z\" fill=\"url(#tc_25481)\"/><path d=\"M 170.7 65.2 L 174.5 57.7 L 178.3 54.5 L 182.1 54.6 L 185.8 55.7 L 189.6 55.3 L 193.4 52.0 L 197.2 46.0 L 200.9 39.4 L 204.7 34.9 L 208.5 34.8 L 212.3 39.8 L 216.0 49.0 L 219.8 59.7 L 223.6 69.1 L 227.3 75.1 L 231.1 77.5\" fill=\"none\" stroke=\"var(--energy)\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M 271.0 122.0 L 271.0 64.6 L 274.8 62.7 L 278.6 62.8 L 282.4 62.4 L 286.1 59.5 L 289.9 53.4 L 293.7 45.2 L 297.4 37.4 L 301.2 33.0 L 305.0 33.5 L 308.8 39.1 L 312.5 47.9 L 316.3 57.1 L 320.1 64.2 L 323.9 68.0 L 327.6 68.9 L 331.4 69.0 L 331.4 122.0 Z\" fill=\"url(#tc_25481)\"/><path d=\"M 271.0 64.6 L 274.8 62.7 L 278.6 62.8 L 282.4 62.4 L 286.1 59.5 L 289.9 53.4 L 293.7 45.2 L 297.4 37.4 L 301.2 33.0 L 305.0 33.5 L 308.8 39.1 L 312.5 47.9 L 316.3 57.1 L 320.1 64.2 L 323.9 68.0 L 327.6 68.9 L 331.4 69.0\" fill=\"none\" stroke=\"var(--energy)\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M 371.3 122.0 L 371.3 71.5 L 375.1 71.3 L 378.9 69.2 L 382.6 63.7 L 386.4 55.1 L 390.2 45.3 L 394.0 37.1 L 397.7 33.0 L 401.5 34.2 L 405.3 21.9 L 409.1 29.7 L 412.8 36.9 L 416.6 59.2 L 420.4 60.6 L 424.1 60.2 L 427.9 60.5 L 431.7 63.8 L 431.7 122.0 Z\" fill=\"url(#tc_25481)\"/><path d=\"M 371.3 71.5 L 375.1 71.3 L 378.9 69.2 L 382.6 63.7 L 386.4 55.1 L 390.2 45.3 L 394.0 37.1 L 397.7 33.0 L 401.5 34.2 L 405.3 21.9 L 409.1 29.7 L 412.8 36.9 L 416.6 59.2 L 420.4 60.6 L 424.1 60.2 L 427.9 60.5 L 431.7 63.8\" fill=\"none\" stroke=\"var(--energy)\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M 471.6 122.0 L 471.6 79.5 L 475.4 75.6 L 479.2 67.8 L 482.9 57.3 L 486.7 46.5 L 490.5 38.5 L 494.2 35.1 L 498.0 36.8 L 501.8 42.0 L 505.6 48.2 L 509.3 52.6 L 513.1 54.2 L 516.9 53.3 L 520.7 52.0 L 524.4 52.9 L 528.2 57.8 L 532.0 66.9 L 532.0 122.0 Z\" fill=\"url(#tc_25481)\"/><path d=\"M 471.6 79.5 L 475.4 75.6 L 479.2 67.8 L 482.9 57.3 L 486.7 46.5 L 490.5 38.5 L 494.2 35.1 L 498.0 36.8 L 501.8 42.0 L 505.6 48.2 L 509.3 52.6 L 513.1 54.2 L 516.9 53.3 L 520.7 52.0 L 524.4 52.9 L 528.2 57.8 L 532.0 66.9\" fill=\"none\" stroke=\"var(--energy)\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M 571.9 122.0 L 571.9 81.3 L 575.7 71.6 L 579.4 59.9 L 583.2 49.0 L 587.0 41.6 L 590.8 39.2 L 594.5 41.1 L 598.3 45.4 L 602.1 49.2 L 605.9 50.8 L 609.6 49.5 L 613.4 46.7 L 617.2 44.9 L 620.9 46.5 L 624.7 52.8 L 628.5 63.2 L 632.3 75.3 L 632.3 122.0 Z\" fill=\"url(#tc_25481)\"/><path d=\"M 571.9 81.3 L 575.7 71.6 L 579.4 59.9 L 583.2 49.0 L 587.0 41.6 L 590.8 39.2 L 594.5 41.1 L 598.3 45.4 L 602.1 49.2 L 605.9 50.8 L 609.6 49.5 L 613.4 46.7 L 617.2 44.9 L 620.9 46.5 L 624.7 52.8 L 628.5 63.2 L 632.3 75.3\" fill=\"none\" stroke=\"var(--energy)\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><path d=\"M 672.2 122.0 L 672.2 75.2 L 676.0 63.1 L 679.7 52.8 L 683.5 46.5 L 687.3 44.9 L 691.0 46.8 L 694.8 49.5 L 698.6 50.8 L 702.4 49.2 L 706.1 45.3 L 709.9 41.0 L 713.7 39.1 L 717.5 41.6 L 721.2 49.1 L 725.0 60.0 L 728.8 71.7 L 732.6 81.3 L 732.6 122.0 Z\" fill=\"url(#tc_25481)\"/><path d=\"M 672.2 75.2 L 676.0 63.1 L 679.7 52.8 L 683.5 46.5 L 687.3 44.9 L 691.0 46.8 L 694.8 49.5 L 698.6 50.8 L 702.4 49.2 L 706.1 45.3 L 709.9 41.0 L 713.7 39.1 L 717.5 41.6 L 721.2 49.1 L 725.0 60.0 L 728.8 71.7 L 732.6 81.3\" fill=\"none\" stroke=\"var(--energy)\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>\n              </div>\n              <div class=\"pwr-cols\">\n                <div class=\"pwr-stack\">\n                  <div class=\"card\">\n                    <div class=\"card-hdr-titles\">\n                      <div class=\"t-title\">Using the most power now</div>\n                      <div class=\"t-detail c-sec\">Estimated by macOS</div>\n                    </div>\n                    <div class=\"rank-list\"><div class=\"rank-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_xcode_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#1D7CF2\"/><stop offset=\"100%\" stop-color=\"#0E56B8\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_xcode_20)\"/><path d=\"M7 17L17 7M12.5 7.5l4 4M8.5 11.5l4 4\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg><span class=\"rank-name\">Xcode</span><span class=\"rank-count\">4</span><span class=\"rank-spacer\"></span><div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:100%;background:var(--energy);\"></div></div><span class=\"rank-v1\">1.8 W</span><span class=\"rank-v2\">2.42 GB</span></div><div class=\"rank-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_oriv-browser_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#5E3A5E\"/><stop offset=\"100%\" stop-color=\"#3B213C\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_oriv-browser_20)\"/><rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"3.5\" stroke=\"#FFF7ED\" stroke-width=\"2\" fill=\"none\"/><circle cx=\"12\" cy=\"12\" r=\"2.2\" fill=\"#FFF7ED\"/></svg><span class=\"rank-name\">Oriv Browser</span><span class=\"rank-count\">5</span><span class=\"rank-spacer\"></span><div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:34%;background:var(--energy);\"></div></div><span class=\"rank-v1\">620 mW</span><span class=\"rank-v2\">1.48 GB</span></div><div class=\"rank-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_figma_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#2C2C32\"/><stop offset=\"100%\" stop-color=\"#1A1A1E\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_figma_20)\"/><circle cx=\"10\" cy=\"8\" r=\"2.2\" fill=\"#F24E1E\"/><circle cx=\"14\" cy=\"8\" r=\"2.2\" fill=\"#FF7262\"/><circle cx=\"10\" cy=\"12\" r=\"2.2\" fill=\"#A259FF\"/><circle cx=\"14\" cy=\"12\" r=\"2.2\" fill=\"#1ABCFE\"/><circle cx=\"10\" cy=\"16\" r=\"2.2\" fill=\"#0ACF83\"/></svg><span class=\"rank-name\">Figma</span><span class=\"rank-count\">3</span><span class=\"rank-spacer\"></span><div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:19%;background:var(--energy);\"></div></div><span class=\"rank-v1\">340 mW</span><span class=\"rank-v2\">860 MB</span></div><div class=\"rank-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_terminal_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#2B2D30\"/><stop offset=\"100%\" stop-color=\"#17181A\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_terminal_20)\"/><path d=\"M6.5 9l3.2 3-3.2 3M11.5 15h5\" stroke=\"#E5E7EB\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg><span class=\"rank-name\">Terminal</span><span class=\"rank-count\">3</span><span class=\"rank-spacer\"></span><div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:10%;background:var(--energy);\"></div></div><span class=\"rank-v1\">180 mW</span><span class=\"rank-v2\">240 MB</span></div><div class=\"rank-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_finder_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#40A9FF\"/><stop offset=\"100%\" stop-color=\"#1677FF\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_finder_20)\"/><path d=\"M12 5v14M8.5 10v1.5M15.5 10v1.5M8.5 15c1.2 1.2 5.8 1.2 7 0\" stroke=\"#fff\" stroke-width=\"1.7\" stroke-linecap=\"round\" fill=\"none\"/></svg><span class=\"rank-name\">Finder</span><span class=\"rank-count\">2</span><span class=\"rank-spacer\"></span><div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:3%;background:var(--energy);\"></div></div><span class=\"rank-v1\">45 mW</span><span class=\"rank-v2\">290 MB</span></div></div>\n                  </div>\n                  <div class=\"card\">\n                    <div class=\"card-hdr-titles\">\n                      <div class=\"t-title\">Energy used by apps</div>\n                      <div class=\"t-detail c-sec\">Estimated by macOS for the last 7 days (excludes display)</div>\n                    </div>\n                    <div class=\"rank-list\"><div class=\"rank-row\">\n          <svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_xcode_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#1D7CF2\"/><stop offset=\"100%\" stop-color=\"#0E56B8\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_xcode_20)\"/><path d=\"M7 17L17 7M12.5 7.5l4 4M8.5 11.5l4 4\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg><span class=\"rank-name\">Xcode</span><span class=\"rank-spacer\"></span>\n          <div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:100%;background:var(--energy);\"></div></div>\n          <span class=\"rank-v1\">218 Wh</span><span class=\"rank-v2\">2.2 W</span>\n        </div><div class=\"rank-row\">\n          <svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_oriv-browser_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#5E3A5E\"/><stop offset=\"100%\" stop-color=\"#3B213C\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_oriv-browser_20)\"/><rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"3.5\" stroke=\"#FFF7ED\" stroke-width=\"2\" fill=\"none\"/><circle cx=\"12\" cy=\"12\" r=\"2.2\" fill=\"#FFF7ED\"/></svg><span class=\"rank-name\">Oriv Browser</span><span class=\"rank-spacer\"></span>\n          <div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:39%;background:var(--energy);\"></div></div>\n          <span class=\"rank-v1\">84.2 Wh</span><span class=\"rank-v2\">830 mW</span>\n        </div><div class=\"rank-row\">\n          <svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_figma_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#2C2C32\"/><stop offset=\"100%\" stop-color=\"#1A1A1E\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_figma_20)\"/><circle cx=\"10\" cy=\"8\" r=\"2.2\" fill=\"#F24E1E\"/><circle cx=\"14\" cy=\"8\" r=\"2.2\" fill=\"#FF7262\"/><circle cx=\"10\" cy=\"12\" r=\"2.2\" fill=\"#A259FF\"/><circle cx=\"14\" cy=\"12\" r=\"2.2\" fill=\"#1ABCFE\"/><circle cx=\"10\" cy=\"16\" r=\"2.2\" fill=\"#0ACF83\"/></svg><span class=\"rank-name\">Figma</span><span class=\"rank-spacer\"></span>\n          <div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:18%;background:var(--energy);\"></div></div>\n          <span class=\"rank-v1\">38.6 Wh</span><span class=\"rank-v2\">380 mW</span>\n        </div><div class=\"rank-row\">\n          <svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_terminal_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#2B2D30\"/><stop offset=\"100%\" stop-color=\"#17181A\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_terminal_20)\"/><path d=\"M6.5 9l3.2 3-3.2 3M11.5 15h5\" stroke=\"#E5E7EB\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg><span class=\"rank-name\">Terminal</span><span class=\"rank-spacer\"></span>\n          <div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:9%;background:var(--energy);\"></div></div>\n          <span class=\"rank-v1\">19.4 Wh</span><span class=\"rank-v2\">190 mW</span>\n        </div><div class=\"rank-row\">\n          <svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_music_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#FA4266\"/><stop offset=\"100%\" stop-color=\"#D91C4A\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_music_20)\"/><path d=\"M10 16.5V8.5l7-1.5v8\" stroke=\"#fff\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><circle cx=\"8.5\" cy=\"16.5\" r=\"2\" fill=\"#fff\"/><circle cx=\"15.5\" cy=\"15\" r=\"2\" fill=\"#fff\"/></svg><span class=\"rank-name\">Music</span><span class=\"rank-spacer\"></span>\n          <div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:7%;background:var(--energy);\"></div></div>\n          <span class=\"rank-v1\">14.8 Wh</span><span class=\"rank-v2\">150 mW</span>\n        </div></div>\n                  </div>\n                </div>\n                <div class=\"pwr-stack\">\n                  <div class=\"card\">\n                    <div class=\"card-hdr-titles\">\n                      <div class=\"t-title\">Keeping your Mac awake</div>\n                      <div class=\"t-detail c-sec\">Apps preventing sleep or display dim</div>\n                    </div>\n                    <div style=\"display:flex;flex-direction:column;gap:4px;\">\n              <div class=\"awake-row hov\">\n                <svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_xcode_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#1D7CF2\"/><stop offset=\"100%\" stop-color=\"#0E56B8\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_xcode_20)\"/><path d=\"M7 17L17 7M12.5 7.5l4 4M8.5 11.5l4 4\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>\n                <div style=\"flex:1;min-width:0;\">\n                  <div class=\"t-body\" style=\"font-weight:500;\">Xcode</div>\n                  <div class=\"t-caption c-sec\">Keeps the Mac awake for 18m</div>\n                  <div class=\"t-caption c-ter\">Building project</div>\n                </div>\n                <span class=\"c-ter\" style=\"align-self:center;\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M9.5 6.5L15 12l-5.5 5.5\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg></span>\n              </div>\n              <div class=\"awake-row\">\n                <svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_music_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#FA4266\"/><stop offset=\"100%\" stop-color=\"#D91C4A\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_music_20)\"/><path d=\"M10 16.5V8.5l7-1.5v8\" stroke=\"#fff\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><circle cx=\"8.5\" cy=\"16.5\" r=\"2\" fill=\"#fff\"/><circle cx=\"15.5\" cy=\"15\" r=\"2\" fill=\"#fff\"/></svg>\n                <div style=\"flex:1;min-width:0;\">\n                  <div class=\"t-body\" style=\"font-weight:500;\">Music</div>\n                  <div class=\"t-caption c-sec\">Keeps the Mac awake for 42m</div>\n                  <div class=\"t-caption c-ter\">Audio playback</div>\n                </div>\n                <span class=\"c-ter\" style=\"align-self:center;\"><svg width=\"13\" height=\"13\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M9.5 6.5L15 12l-5.5 5.5\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg></span>\n              </div>\n            </div>\n                  </div>\n                  <div class=\"card\">\n                    <div class=\"t-title\">Battery health</div>\n                    <div style=\"display:flex;flex-direction:column;gap:6px;\" class=\"mono\">\n                      <div class=\"fact-row\"><span class=\"c-sec\">Maximum capacity</span><span>94%</span></div>\n                      <div class=\"fact-row\"><span class=\"c-sec\">Charge cycles</span><span>118</span></div>\n                      <div class=\"fact-row\"><span class=\"c-sec\">Temperature</span><span>31°C</span></div>\n                      <div class=\"fact-row\"><span class=\"c-sec\">Charger</span><span>70 W USB-C Power Adapter</span></div>\n                    </div>\n                  </div>\n                </div>\n              </div>\n            </div>\n          </div>\n        </div>", "empty": "<div class=\"app-shell\">\n          <div class=\"sidebar-wrap\">\n      <div class=\"sidebar\">\n        <div class=\"sidebar-top\">\n          <div class=\"traffic-lights\"><span class=\"tl tl-r\"></span><span class=\"tl tl-y\"></span><span class=\"tl tl-g\"></span></div>\n          <span class=\"icon-btn-ghost\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"3.5\" y=\"5\" width=\"17\" height=\"14\" rx=\"2.5\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/><path d=\"M9 5.5v13\" stroke=\"currentColor\" stroke-width=\"1.5\"/></svg></span>\n        </div>\n        <div class=\"sidebar-nav\">\n          <div class=\"sidebar-section-hdr\">This Mac</div>\n          <div class=\"nav-item\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><circle cx=\"12\" cy=\"13\" r=\"7.5\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><path d=\"M12 13l3.8-3.8\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"/><circle cx=\"12\" cy=\"13\" r=\"1.4\" fill=\"currentColor\"/></svg></span><span>Overview</span></div><div class=\"nav-item\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"4.5\" y=\"4.5\" width=\"6.2\" height=\"6.2\" rx=\"1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><rect x=\"13.3\" y=\"4.5\" width=\"6.2\" height=\"6.2\" rx=\"1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><rect x=\"4.5\" y=\"13.3\" width=\"6.2\" height=\"6.2\" rx=\"1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><rect x=\"13.3\" y=\"13.3\" width=\"6.2\" height=\"6.2\" rx=\"1.6\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/></svg></span><span>Activity</span></div><div class=\"nav-item active\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M13.2 3.8L6.5 13h5l-1 7.2L17.5 11h-5l.7-7.2z\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linejoin=\"round\" fill=\"none\"/></svg></span><span>Power</span></div><div class=\"nav-item\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M4.8 12a7.2 7.2 0 1 0 2.1-5.1L4.8 9\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M4.8 5.2V9h3.8\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/><path d=\"M12 8.2V12l2.6 1.8\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" fill=\"none\"/></svg></span><span>History</span></div><div class=\"nav-item\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M7 4.5v5a5 5 0 0 0 10 0v-5\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" fill=\"none\"/><path d=\"M12 14.5v2.5a3.5 3.5 0 0 0 7 0v-1.2\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" fill=\"none\"/><circle cx=\"19\" cy=\"14\" r=\"1.7\" stroke=\"currentColor\" stroke-width=\"1.5\" fill=\"none\"/></svg></span><span>Insights</span></div><div class=\"nav-item\"><span class=\"nav-ic\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><rect x=\"4\" y=\"6.5\" width=\"16\" height=\"11\" rx=\"2.4\" stroke=\"currentColor\" stroke-width=\"1.6\" fill=\"none\"/><path d=\"M4.5 13.5h15\" stroke=\"currentColor\" stroke-width=\"1.4\"/><circle cx=\"16.8\" cy=\"15.5\" r=\"0.9\" fill=\"currentColor\"/></svg></span><span>Storage</span></div>\n        </div>\n        <div class=\"sidebar-footer\"><span class=\"brand-glyph\"><svg width=\"100%\" height=\"100%\" viewBox=\"0 0 720 640\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"80\" stroke-linecap=\"butt\" stroke-linejoin=\"round\" style=\"display:block;\"><path d=\"M 255 320 H 201 C 127 320 81 351 81 399 C 81 450 126 482 193 482 C 262 482 286 449 318 393 L 402 247 C 434 191 458 158 527 158 C 594 158 639 190 639 241 C 639 289 593 320 519 320 H 465\"/></svg></span><span>Pulse · 0.8% CPU · 46 MB</span></div>\n      </div>\n    </div>\n          <div class=\"main-col\">\n            <div class=\"toolbar\">\n              <div class=\"toolbar-titles\">\n                <div class=\"toolbar-title\">Power</div>\n                <div class=\"toolbar-sub\">Measured by the battery’s power meter</div>\n              </div>\n              <div class=\"toolbar-spacer\"></div>\n              <div class=\"seg\"><span class=\"seg-item\">1h</span><span class=\"seg-item\">6h</span><span class=\"seg-item\">24h</span><span class=\"seg-item active\">7d</span><span class=\"seg-item\">30d</span></div>\n            </div>\n            <div class=\"scroll-area\">\n              <div class=\"kpi-strip\">\n                <div class=\"kpi-box\"><span class=\"t-section\">Mac power now</span><span class=\"kpi-val\">9.8 W</span><span class=\"kpi-sub\">Whole Mac · 1 min avg</span></div>\n                <div class=\"kpi-box\"><span class=\"t-section\">Average</span><span class=\"kpi-val\">—</span><span class=\"kpi-sub\">Waiting for history</span></div>\n                <div class=\"kpi-box\"><span class=\"t-section\">Energy used</span><span class=\"kpi-val\">—</span><span class=\"kpi-sub\">Waiting for history</span></div>\n                <div class=\"kpi-box\"><span class=\"t-section\">Battery</span><span class=\"kpi-val\">82% · Plugged in</span><span class=\"kpi-sub\">Health 94% · 118 cycles</span></div>\n              </div>\n              <div class=\"card\">\n                <div class=\"card-hdr\">\n                  <div class=\"card-hdr-titles\">\n                    <div class=\"t-title\">Mac power</div>\n                    <div class=\"t-detail c-sec\">The whole Mac, including the display. Average each hour.</div>\n                  </div>\n                  \n                </div>\n                <div style=\"height:132px;border-radius:10px;border:1px dashed var(--sep-strong);display:flex;align-items:center;justify-content:center;color:var(--text-secondary);font-size:12px;\">Power history appears after Pulse has run for a minute.</div>\n              </div>\n              <div class=\"pwr-cols\">\n                <div class=\"pwr-stack\">\n                  <div class=\"card\">\n                    <div class=\"card-hdr-titles\">\n                      <div class=\"t-title\">Using the most power now</div>\n                      <div class=\"t-detail c-sec\">Estimated by macOS</div>\n                    </div>\n                    <div class=\"rank-list\"><div class=\"rank-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_xcode_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#1D7CF2\"/><stop offset=\"100%\" stop-color=\"#0E56B8\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_xcode_20)\"/><path d=\"M7 17L17 7M12.5 7.5l4 4M8.5 11.5l4 4\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg><span class=\"rank-name\">Xcode</span><span class=\"rank-count\">4</span><span class=\"rank-spacer\"></span><div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:100%;background:var(--energy);\"></div></div><span class=\"rank-v1\">1.8 W</span><span class=\"rank-v2\">2.42 GB</span></div><div class=\"rank-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_oriv-browser_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#5E3A5E\"/><stop offset=\"100%\" stop-color=\"#3B213C\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_oriv-browser_20)\"/><rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"3.5\" stroke=\"#FFF7ED\" stroke-width=\"2\" fill=\"none\"/><circle cx=\"12\" cy=\"12\" r=\"2.2\" fill=\"#FFF7ED\"/></svg><span class=\"rank-name\">Oriv Browser</span><span class=\"rank-count\">5</span><span class=\"rank-spacer\"></span><div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:34%;background:var(--energy);\"></div></div><span class=\"rank-v1\">620 mW</span><span class=\"rank-v2\">1.48 GB</span></div><div class=\"rank-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_figma_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#2C2C32\"/><stop offset=\"100%\" stop-color=\"#1A1A1E\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_figma_20)\"/><circle cx=\"10\" cy=\"8\" r=\"2.2\" fill=\"#F24E1E\"/><circle cx=\"14\" cy=\"8\" r=\"2.2\" fill=\"#FF7262\"/><circle cx=\"10\" cy=\"12\" r=\"2.2\" fill=\"#A259FF\"/><circle cx=\"14\" cy=\"12\" r=\"2.2\" fill=\"#1ABCFE\"/><circle cx=\"10\" cy=\"16\" r=\"2.2\" fill=\"#0ACF83\"/></svg><span class=\"rank-name\">Figma</span><span class=\"rank-count\">3</span><span class=\"rank-spacer\"></span><div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:19%;background:var(--energy);\"></div></div><span class=\"rank-v1\">340 mW</span><span class=\"rank-v2\">860 MB</span></div><div class=\"rank-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_terminal_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#2B2D30\"/><stop offset=\"100%\" stop-color=\"#17181A\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_terminal_20)\"/><path d=\"M6.5 9l3.2 3-3.2 3M11.5 15h5\" stroke=\"#E5E7EB\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\" fill=\"none\"/></svg><span class=\"rank-name\">Terminal</span><span class=\"rank-count\">3</span><span class=\"rank-spacer\"></span><div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:10%;background:var(--energy);\"></div></div><span class=\"rank-v1\">180 mW</span><span class=\"rank-v2\">240 MB</span></div><div class=\"rank-row\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;border-radius:5px;\"><defs><linearGradient id=\"ic_finder_20\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"#40A9FF\"/><stop offset=\"100%\" stop-color=\"#1677FF\"/></linearGradient></defs><rect x=\"1\" y=\"1\" width=\"22\" height=\"22\" rx=\"5.5\" fill=\"url(#ic_finder_20)\"/><path d=\"M12 5v14M8.5 10v1.5M15.5 10v1.5M8.5 15c1.2 1.2 5.8 1.2 7 0\" stroke=\"#fff\" stroke-width=\"1.7\" stroke-linecap=\"round\" fill=\"none\"/></svg><span class=\"rank-name\">Finder</span><span class=\"rank-count\">2</span><span class=\"rank-spacer\"></span><div class=\"usage-bar rank-bar\"><div class=\"usage-bar-fill\" style=\"width:3%;background:var(--energy);\"></div></div><span class=\"rank-v1\">45 mW</span><span class=\"rank-v2\">290 MB</span></div></div>\n                  </div>\n                  <div class=\"card\">\n                    <div class=\"card-hdr-titles\">\n                      <div class=\"t-title\">Energy used by apps</div>\n                      <div class=\"t-detail c-sec\">Estimated by macOS for the last 7 days (excludes display)</div>\n                    </div>\n                    <div class=\"rank-list\"><div class=\"t-detail c-sec\">No app energy recorded yet.</div></div>\n                  </div>\n                </div>\n                <div class=\"pwr-stack\">\n                  <div class=\"card\">\n                    <div class=\"card-hdr-titles\">\n                      <div class=\"t-title\">Keeping your Mac awake</div>\n                      <div class=\"t-detail c-sec\">Apps preventing sleep or display dim</div>\n                    </div>\n                    <div style=\"display:flex;align-items:center;gap:8px;color:var(--text-secondary);font-size:12px;padding:4px 0;\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" style=\"display:block;flex-shrink:0;\"><path d=\"M17.5 14.8A6.8 6.8 0 0 1 9.2 6.5a6.8 6.8 0 1 0 8.3 8.3z\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linejoin=\"round\" fill=\"none\"/></svg><span>Nothing is stopping your Mac from sleeping.</span></div>\n                  </div>\n                  <div class=\"card\">\n                    <div class=\"t-title\">Battery health</div>\n                    <div style=\"display:flex;flex-direction:column;gap:6px;\" class=\"mono\">\n                      <div class=\"fact-row\"><span class=\"c-sec\">Maximum capacity</span><span>94%</span></div>\n                      <div class=\"fact-row\"><span class=\"c-sec\">Charge cycles</span><span>118</span></div>\n                      <div class=\"fact-row\"><span class=\"c-sec\">Temperature</span><span>31°C</span></div>\n                      <div class=\"fact-row\"><span class=\"c-sec\">Charger</span><span>70 W USB-C Power Adapter</span></div>\n                    </div>\n                  </div>\n                </div>\n              </div>\n            </div>\n          </div>\n        </div>"};
+const params = new URLSearchParams(window.location.search);
+const theme = params.get("theme") === "dark" ? "dark" : "light";
+const state = params.get("state") || "default";
+const compact = params.get("compact") === "1" || window.innerWidth <= 940;
+document.body.setAttribute("data-theme", theme);
+const root = document.getElementById("root");
+if (compact) root.classList.add("compact");
+const key = VIEWS[state + ":" + theme] ? (state + ":" + theme) : (VIEWS[state] ? state : "default");
+root.innerHTML = VIEWS[key];
+</script>
+</body>
+</html>

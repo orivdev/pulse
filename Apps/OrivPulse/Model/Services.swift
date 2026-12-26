@@ -8,17 +8,24 @@ import UserNotifications
 final class IconCache {
     static let shared = IconCache()
     private var icons: [String: NSImage] = [:]
+    /// Bundles without an icon of their own. macOS draws an empty square for them, so views show a symbol.
+    private var iconless = Set<String>()
 
     /// The app's icon as a small bitmap at the size it's shown. Workspace icons carry
     /// representations up to 1024 px, and drawing one can keep a multi-megabyte bitmap alive per
     /// app, so each icon is rendered once at 2× the shown size for the current appearance.
     func icon(forBundle path: String?, size: CGFloat, isDark: Bool) -> NSImage? {
-        guard let path else { return nil }
+        guard let path, !iconless.contains(path) else { return nil }
         let points = size <= 20 ? 20 : size <= 32 ? 32 : size <= 64 ? 64 : 128
         let appearance = NSAppearance(named: isDark ? .darkAqua : .aqua) ?? NSApp.effectiveAppearance
         let key = "\(points)|\(isDark ? "d" : "l")|\(path)"
         if let cached = icons[key] { return cached }
 
+        if path.hasSuffix(".app"), let info = Bundle(path: path)?.infoDictionary,
+           info["CFBundleIconFile"] == nil, info["CFBundleIconName"] == nil, info["CFBundleIcons"] == nil {
+            iconless.insert(path)
+            return nil
+        }
         let source = NSWorkspace.shared.icon(forFile: path)
         let pixels = points * 2
         guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,

@@ -93,25 +93,37 @@ import Testing
     }
 }
 
+/// CPU time this process has used, from the kernel's own count.
+private func processCPUSeconds() -> Double {
+    Double(clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID)) / 1e9
+}
+
 @Suite struct SamplerTests {
     @Test func liveSampleSeesThisProcessAndMeasuresCPU() async throws {
         let sampler = Sampler()
+        let beforeBaseline = processCPUSeconds()
         let baseline = await sampler.sample()
+        let afterBaseline = processCPUSeconds()
         #expect(baseline.isBaseline)
         #expect(baseline.processes.count > 10)
 
-        // Burn some CPU so the next sample has a measurable rate.
-        let deadline = Date().addingTimeInterval(0.4)
+        // Burn some CPU so the next sample has a measurable rate. This counts CPU time, not clock time,
+        // so the test holds on a Mac too busy to give this process a full core.
         var x = 0.0
-        while Date() < deadline { x += sin(x) + 1 }
+        while processCPUSeconds() - afterBaseline < 0.4 { x += sin(x) + 1 }
         #expect(x > 0)
 
+        let beforeSample = processCPUSeconds()
         let snapshot = await sampler.sample()
+        let afterSample = processCPUSeconds()
         #expect(!snapshot.isBaseline)
         let me = try #require(snapshot.processes.first { $0.pid == getpid() })
         #expect(me.isAccessible)
         #expect(me.memoryBytes > 1_000_000)
-        #expect(me.cpuPercent > 20)
+        // What Pulse measured must match what this process really used between the two samples.
+        let measured = me.cpuPercent / 100 * snapshot.interval
+        #expect(measured > (beforeSample - afterBaseline) * 0.9)
+        #expect(measured < (afterSample - beforeBaseline) * 1.1)
         #expect(me.restriction == .isSelf)
         #expect(snapshot.system.memory.total > 0)
         #expect(snapshot.system.memory.used > 0)
@@ -217,6 +229,37 @@ import Testing
         #expect(evaluator.attention.map(\.kind) == [.lowStorage(isCritical: true)])
         #expect(check(free: 12).isEmpty)
         #expect(evaluator.attention.isEmpty)
+    }
+
+    @Test func explainsCPUInCores() {
+        #expect(AlertEvaluator.cpuDetail(95, minutes: 6, cores: 10) == "95% for 6 min.")
+        #expect(AlertEvaluator.cpuDetail(248, minutes: 8, cores: 10) == "248% for 8 min, like 2.5 of this Mac's 10 cores.")
+    }
+
+    @Test func namesStartupScripts() {
+        let file = URL(fileURLWithPath: "/Library/LaunchAgents/com.example.backup.plist")
+        func item(_ arguments: [String]) -> StartupItem {
+            StartupItemScanner.item(from: ["Label": "com.example.backup", "ProgramArguments": arguments], file: file, scope: .user)
+        }
+        #expect(item(["/bin/bash", "/opt/example/backup.sh"]).displayName == "backup.sh")
+        #expect(item(["/bin/bash", "-c", "do something"]).displayName == "com.example.backup")
+        // Another running bash isn't this item.
+        #expect(item(["/bin/bash", "/opt/example/backup.sh"]).identifyingProgram == nil)
+        #expect(item(["/opt/example/helper"]).identifyingProgram == "/opt/example/helper")
+        #expect(item(["/opt/example/helper"]).displayName == "helper")
+    }
+
+    @Test func keepsPowerAxesShort() {
+        #expect(PulseFormat.powerTick(0) == "0 W")
+        #expect(PulseFormat.powerTick(10) == "10 W")
+        #expect(PulseFormat.powerTick(2.5) == PulseFormat.power(2.5))
+    }
+
+    @Test func roundsDiskSpace() {
+        let gigabyte: UInt64 = 1_073_741_824
+        #expect(PulseFormat.space(142 * gigabyte + gigabyte / 3) == "142 GB")
+        #expect(PulseFormat.space(42 * gigabyte + gigabyte * 2 / 5) == "42.4 GB")
+        #expect(PulseFormat.space(1536 * gigabyte) == "1.5 TB")
     }
 
     @Test func criticalItemsComeFirst() {

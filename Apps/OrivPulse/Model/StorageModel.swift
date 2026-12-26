@@ -10,7 +10,12 @@ final class StorageModel {
     private(set) var items: [StorageItem] = []
     private(set) var isScanning = false
     private(set) var lastScan: Date?
+    /// The folder last searched for large files.
     private(set) var folder: URL?
+    /// What is being measured, while `isScanning`.
+    private(set) var scanTitle = ""
+    /// Names of the apps that caches belong to; folders are named after bundle IDs, which few people recognise.
+    private var appNames: [StorageItem.ID: String] = [:]
     var selection = Set<StorageItem.ID>()
     @ObservationIgnored private var task: Task<Void, Never>?
 
@@ -18,7 +23,15 @@ final class StorageModel {
 
     func items(in category: StorageItem.Category) -> [StorageItem] { items.filter { $0.category == category } }
 
+    func name(of item: StorageItem) -> String { appNames[item.id] ?? item.name }
+
+    /// Items that can be ticked together. Large files are the person's own, so they're always chosen one by one.
+    func selectable(in category: StorageItem.Category) -> [StorageItem] {
+        category == .largeFiles ? [] : items(in: category).filter { !isInUse($0) }
+    }
+
     func scan() {
+        scanTitle = "Measuring caches, developer files and logs…"
         run { StorageScanner.scan() } merge: { found, model in
             model.items = found + model.items(in: .largeFiles)
             model.lastScan = Date()
@@ -26,8 +39,9 @@ final class StorageModel {
     }
 
     func findLargeFiles(in folder: URL) {
-        self.folder = folder
+        scanTitle = "Looking for files over 100 MB in \(folder.lastPathComponent)…"
         run { StorageScanner.largeFiles(in: folder) } merge: { found, model in
+            model.folder = folder
             model.items = model.items.filter { $0.category != .largeFiles } + found
         }
     }
@@ -46,8 +60,18 @@ final class StorageModel {
             guard !Task.isCancelled else { return }
             merge(found, self)
             selection.formIntersection(items.map(\.id))
+            appNames = Self.appNames(for: items)
             isScanning = false
         }
+    }
+
+    private static func appNames(for items: [StorageItem]) -> [StorageItem.ID: String] {
+        var names: [StorageItem.ID: String] = [:]
+        for item in items where item.category == .caches && item.name.contains(".") {
+            guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: item.name) else { continue }
+            names[item.id] = app.deletingPathExtension().lastPathComponent
+        }
+        return names
     }
 
     /// An app's cache is named after its bundle ID; while that app is open its cache is in use.
@@ -69,7 +93,7 @@ final class StorageModel {
         selection.subtract(movedIDs)
         let size = PulseFormat.bytes(moved.reduce(0) { $0 + $1.bytes })
         if let failure = results.first(where: { $0.1 != nil }) {
-            return Toast(message: "Moved \(moved.count) of \(results.count). \(failure.0.name): \(failure.1 ?? "")", isError: true)
+            return Toast(message: "Moved \(moved.count) of \(results.count). \(name(of: failure.0)): \(failure.1 ?? "")", isError: true)
         }
         return Toast(message: "Moved \(size) to the Trash. Empty the Trash to free the space.", isError: false)
     }

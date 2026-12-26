@@ -13,13 +13,16 @@ struct AcknowledgementsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-            Text("Acknowledgements").font(PulseType.title)
+            SectionHeader("Acknowledgements", subtitle: "Third-party software included in Oriv Pulse")
             ScrollView {
                 Text(text)
-                    .font(.system(size: 11, design: .monospaced))
+                    .font(PulseType.mono)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(PulseSpacing.medium)
             }
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: PulseRadius.tile, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: PulseRadius.tile, style: .continuous).strokeBorder(.separator, lineWidth: PulseOutline.hairline) }
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)

@@ -2,19 +2,38 @@
 
 Each version's section is what the update window shows and what its GitHub release says.
 
-## 1.2.0 (unreleased)
+## 1.3.0 (unreleased)
+
+New features and a clearer design on every screen. This includes everything planned for 1.2, which wasn't released on its own.
+
+**New**
 
 - **7 and 30 days.** History, Power and each app's usage chart now cover 7 and 30 days in hourly summaries, using what Pulse has recorded since you installed it. Click an hour to see which apps were busy in it, and export long ranges as CSV or JSON.
-- **Says when macOS paused it.** When a Mac runs out of memory, macOS can freeze apps, Pulse included, until you resume them. Pulse now tells you when that happened and for how long, in Insights and History, instead of leaving an unexplained gap.
 - **Storage.** A new section shows how much space app caches, developer files and logs use, and can find files over 100 MB in a folder you choose. You pick what to remove; Pulse asks first and only moves things to the Trash.
-- **Mac Status widget** in small and medium, and a **Control Center button** that opens Pulse.
+- **Mac Status widget** in small and medium, which says at a glance whether your Mac is OK, and a **Control Center button** that opens Pulse.
 - **Shortcuts.** Get Mac Status, Get Top App, Quit Top App (asks first), Pause or Resume Monitoring, and Open Oriv Pulse.
 - **Pause monitoring** for an hour, four hours or until you resume, from the menu bar or the Oriv Pulse menu.
 - **Offline mode** in Settings ▸ Privacy blocks every connection, including update checks.
-- **Processes** has an inspector, optional Power and Disk columns, and column choice from the table header. ⌘I shows the inspector and ⇧⌘P switches between apps and processes.
+- **Low storage needs attention.** When less than 12% of your disk is free, Overview, Insights, the menu bar and the widget say so. Pulse sends no notification for it.
+- **Says when macOS paused it.** When a Mac runs out of memory, macOS can freeze apps, Pulse included, until you resume them. Pulse now tells you when that happened and for how long, instead of leaving an unexplained gap.
 - **Narrower menu bar option** with CPU above memory, for MacBooks with a notch.
-- **Low storage needs attention.** When less than 12% of your disk is free, Overview, Insights and the menu bar say so. Pulse sends no notification for it.
-- **Fixed:** Overview could say "Everything looks normal" while one of its tiles showed a warning, and critical memory pressure was amber instead of red in the menu bar.
+
+**Clearer**
+
+- **Overview says what's wrong and what to do.** Its headline follows the notices below it, and each notice has a button for the next step.
+- **History explains peaks.** Click Peak CPU to see which apps were busy at that moment. The memory scale ends at your Mac's own total, and unrecorded time is labelled. The power chart shows when you ask for it.
+- **Processes** has an inspector and starts with the columns most people need. Threads, PID, user, power and disk are in the table's column menu. ⌘I shows the inspector and ⇧⌘P switches between apps and processes.
+- **Power puts battery health beside your apps**, instead of at the bottom of the page.
+- **The menu bar panel fits.** Nothing is cut off, and problems come first.
+- **Works in small windows.** Cards stack, tables drop secondary columns, and inspectors stay closed until you ask.
+
+**Fixed**
+
+- Overview could say "Everything looks normal" while one of its tiles showed a warning, and critical memory pressure was amber instead of red in the menu bar.
+- For a moment after opening, Pulse showed 0% everywhere. It now waits for a real reading, and gets one sooner on a very busy Mac.
+- If your Mac was off, or Pulse wasn't running, for more than a day, the last part-hour before that was missing from the 7- and 30-day views.
+- Pulse couldn't quit while its welcome sheet was open, so ⌘Q, installers and logging out were ignored.
+- Insights could mark a startup script as running because another script was.
 
 ## 1.1.1 (2026-12-02)
 

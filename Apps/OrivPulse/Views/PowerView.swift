@@ -14,6 +14,7 @@ struct PowerView: View {
     @State private var assertions: [SleepAssertion] = []
     @State private var loaded = false
     @State private var loadedAt = Date()
+    @State private var isNarrow = false
 
     var body: some View {
         let system = model.snapshot.system
@@ -21,7 +22,8 @@ struct PowerView: View {
         let isMeasured = system.power != nil || series.contains { $0.power != nil }
         ScrollView {
             VStack(alignment: .leading, spacing: PulseSpacing.xl) {
-                PowerSummary(system: system, series: series, apps: apps, isMeasured: isMeasured, range: range)
+                PowerSummary(system: system, series: series, apps: apps, isMeasured: isMeasured, range: range,
+                             isNarrow: isNarrow, loaded: loaded)
 
                 // Its own view with data-only inputs, so the charts only redraw when history changes,
                 // not with every live sample.
@@ -30,40 +32,44 @@ struct PowerView: View {
                                    averageCaption: range.averageCaption)
                     .equatable()
 
-                HStack(alignment: .top, spacing: PulseSpacing.medium) {
-                    PulseCard {
-                        VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                            SectionHeader("Using the most power now", subtitle: "Estimated by macOS")
-                            let now = RankMetric.energy.top(model.snapshot.apps.filter { $0.energyRate >= 0.001 }, limit: 6)
-                            if now.isEmpty {
-                                Text("No app is using noticeable power right now.")
-                                    .font(PulseType.detail).foregroundStyle(.secondary)
-                            } else {
-                                AppRankingList(apps: now, metric: .energy)
+                let layout = isNarrow ? AnyLayout(VStackLayout(spacing: PulseSpacing.medium))
+                                      : AnyLayout(HStackLayout(alignment: .top, spacing: PulseSpacing.medium))
+                layout {
+                    VStack(spacing: PulseSpacing.medium) {
+                        PulseCard {
+                            VStack(alignment: .leading, spacing: PulseSpacing.medium) {
+                                SectionHeader("Using the most power now", subtitle: "Estimated by macOS")
+                                let now = RankMetric.energy.top(model.snapshot.apps.filter { $0.energyRate >= 0.001 }, limit: 5)
+                                if now.isEmpty {
+                                    Text("No app is using noticeable power right now.")
+                                        .font(PulseType.detail).foregroundStyle(.secondary)
+                                } else {
+                                    AppRankingList(apps: now, metric: .energy)
+                                }
+                            }
+                        }
+                        PulseCard {
+                            VStack(alignment: .leading, spacing: PulseSpacing.medium) {
+                                SectionHeader("Energy used by apps",
+                                              subtitle: "Estimated by macOS for \(range.phrase). The display isn't counted, so apps add up to less than the whole Mac.")
+                                EnergyUseList(rows: apps, loaded: loaded)
                             }
                         }
                     }
-                    PulseCard {
-                        KeepingAwakeList(assertions: assertions)
+                    VStack(spacing: PulseSpacing.medium) {
+                        PulseCard { KeepingAwakeList(assertions: assertions) }
+                        if let health = system.batteryHealth {
+                            BatteryHealthCard(health: health, battery: system.battery)
+                        }
                     }
-                }
-
-                PulseCard {
-                    VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-                        SectionHeader("Energy used by apps",
-                                      subtitle: "Estimated by macOS for \(range.phrase). The display and other hardware aren't counted, so apps add up to less than the whole Mac.")
-                        EnergyUseList(rows: apps)
-                    }
-                }
-
-                if let health = system.batteryHealth {
-                    BatteryHealthCard(health: health, battery: system.battery)
+                    .frame(width: isNarrow ? nil : 340)
                 }
             }
             .padding(PulseSpacing.xl)
             .frame(maxWidth: PulseLayout.contentMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .isNarrower(than: PulseLayout.compactBreakpoint, $isNarrow)
         .navigationTitle("Power")
         .navigationSubtitle(isMeasured ? "Measured by the battery's power meter" : "Estimated by macOS")
         .toolbar {
@@ -115,13 +121,19 @@ private struct PowerHistoryCharts: View, @MainActor Equatable {
                 SectionHeader(isMeasured ? "Mac power" : "App power",
                               subtitle: isMeasured
                                   ? "The whole Mac, including the display, measured by the battery's power meter. \(averageCaption)."
-                                  : "The total macOS estimates for apps. This Mac has no power meter Pulse can read.")
-                if loaded && points.isEmpty {
+                                  : "The total macOS estimates for apps. This Mac has no power meter Pulse can read.") {
+                    if !points.isEmpty { GapLegend() }
+                }
+                if !loaded {
+                    // An empty chart would say nothing was recorded.
+                    Color.clear.frame(height: 148)
+                } else if points.isEmpty {
                     Text("Power history appears after Pulse has run for a minute.")
                         .font(PulseType.detail).foregroundStyle(.secondary)
                 } else {
-                    TimelineChart(points: points, kind: .energy, domain: domain, selection: $selection) { PulseFormat.power($0) }
-                        .frame(height: 170)
+                    TimelineChart(points: points, kind: .energy, domain: domain, selection: $selection,
+                                  axisFormat: PulseFormat.powerTick) { PulseFormat.power($0) }
+                        .frame(height: 148)
                 }
             }
         }
@@ -147,6 +159,8 @@ private struct PowerSummary: View {
     let apps: [AppUsageSummary]
     let isMeasured: Bool
     let range: HistoryRange
+    let isNarrow: Bool
+    let loaded: Bool
 
     var body: some View {
         let now = system.power ?? model.live.last?.energy ?? 0
@@ -154,20 +168,27 @@ private struct PowerSummary: View {
         let wattHours = isMeasured
             ? series.reduce(0) { $0 + ($1.power ?? 0) * Double($1.powerMinutes) / 60 }
             : apps.reduce(0) { $0 + $1.energyWattHours }
-        HStack(spacing: PulseSpacing.xl) {
-            item(isMeasured ? "Mac power now" : "App power now", PulseFormat.power(now))
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PulseSpacing.medium), count: isNarrow ? 2 : 4),
+                  spacing: PulseSpacing.medium) {
+            SummaryMetricTile(isMeasured ? "Mac power now" : "App power now", value: model.snapshot.date == .distantPast ? "—" : PulseFormat.power(now),
+                              subtitle: isMeasured ? "Whole Mac" : "All apps, estimated")
                 .help(isMeasured ? "The battery's power meter updates about once a minute." : "macOS's estimate for all apps.")
-            if minutes > 0 {
-                item("Average", PulseFormat.power(isMeasured ? wattHours * 60 / Double(minutes)
-                                                             : series.reduce(0) { $0 + $1.appPower * Double($1.minutes) } / Double(minutes)))
-                item("Energy used", PulseFormat.energy(wattHours))
-                    .help("Over the time Pulse recorded in \(range.phrase).")
-            }
+            let average = isMeasured ? wattHours * 60 / Double(max(minutes, 1))
+                                     : series.reduce(0) { $0 + $1.appPower * Double($1.minutes) } / Double(max(minutes, 1))
+            SummaryMetricTile("Average", value: minutes > 0 ? PulseFormat.power(average) : "—", subtitle: "Over \(range.phrase)")
+            SummaryMetricTile("Energy used", value: minutes > 0 ? PulseFormat.energy(wattHours) : "—",
+                              subtitle: minutes > 0 ? "\(PulseFormat.duration(TimeInterval(minutes * 60))) recorded" : loaded ? "Nothing recorded yet" : "Loading…")
+                .help("Over the time Pulse recorded in \(range.phrase).")
             if let battery = system.battery {
-                item("Battery", batteryText(battery))
+                SummaryMetricTile("Battery", value: batteryText(battery), subtitle: healthText)
             }
-            Spacer(minLength: 0)
         }
+    }
+
+    private var healthText: String? {
+        let parts = [system.batteryHealth?.maximumCapacity.map { "Health \(Int($0 * 100))%" },
+                     system.batteryHealth?.cycleCount.map { "\($0.formatted()) cycles" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func batteryText(_ battery: BatteryStats) -> String {
@@ -177,13 +198,25 @@ private struct PowerSummary: View {
         if let minutes = battery.minutesRemaining { return "\(level) · \(PulseFormat.duration(TimeInterval(minutes * 60))) left" }
         return "\(level) · On battery"
     }
+}
 
-    private func item(_ title: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
-            Text(title).font(PulseType.sectionLabel).foregroundStyle(.secondary)
-            Text(value).font(PulseType.headline).monospacedDigit()
-        }
-        .accessibilityElement(children: .combine)
+/// The highlight and arrow that show a row can be opened.
+private struct OpensAppRow: ViewModifier {
+    @Environment(PulseModel.self) private var model
+    @State private var hovering = false
+    let appKey: String?
+
+    func body(content: Content) -> some View {
+        content
+            .padding(PulseSpacing.xs)
+            .background(hovering && appKey != nil ? Color.primary.opacity(0.05) : .clear,
+                        in: RoundedRectangle(cornerRadius: PulseRadius.control, style: .continuous))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .onTapGesture { if let appKey { model.showApp(appKey) } }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(appKey == nil ? [] : .isButton)
+            .accessibilityAction { if let appKey { model.showApp(appKey) } }
     }
 }
 
@@ -225,14 +258,14 @@ private struct KeepingAwakeList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: PulseSpacing.medium) {
-            SectionHeader("Keeping your Mac awake", subtitle: "Apps that stop your Mac or its display from sleeping")
+            SectionHeader("Keeping your Mac awake", subtitle: "Apps that stop your Mac or display sleeping")
             let holders = holders
             if holders.isEmpty {
                 Label("Nothing is stopping your Mac from sleeping.", systemImage: "moon.zzz")
                     .font(PulseType.detail).foregroundStyle(.secondary)
             } else {
-                ForEach(holders) { holder in
-                    HStack(alignment: .top, spacing: PulseSpacing.small) {
+                VStack(spacing: PulseSpacing.xs) { ForEach(holders) { holder in
+                    HStack(alignment: .center, spacing: PulseSpacing.small) {
                         AppIconView(bundlePath: holder.app?.bundlePath, kind: holder.kind)
                         VStack(alignment: .leading, spacing: 0) {
                             Text(holder.name).lineLimit(1)
@@ -244,12 +277,13 @@ private struct KeepingAwakeList: View {
                             }
                         }
                         Spacer(minLength: 0)
+                        if holder.app != nil {
+                            Image(systemName: "chevron.right").font(PulseType.caption).foregroundStyle(.tertiary)
+                        }
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture { if let app = holder.app { model.showApp(app.key) } }
+                    .modifier(OpensAppRow(appKey: holder.app?.key))
                     .help(holder.reasons.joined(separator: "\n"))
-                    .accessibilityElement(children: .combine)
-                }
+                } }
             }
         }
     }
@@ -264,15 +298,15 @@ private struct KeepingAwakeList: View {
 
 /// Apps ranked by energy used over the range, with their average power while running.
 private struct EnergyUseList: View {
-    @Environment(PulseModel.self) private var model
     let rows: [AppUsageSummary]
+    let loaded: Bool
 
     var body: some View {
         if rows.isEmpty {
-            Text("No app energy recorded yet.").font(PulseType.detail).foregroundStyle(.secondary)
+            Text(loaded ? "No app energy recorded yet." : "Loading…").font(PulseType.detail).foregroundStyle(.secondary)
         } else {
             let top = max(rows.first?.energyWattHours ?? 1, 0.0001)
-            VStack(spacing: PulseSpacing.xs) {
+            VStack(spacing: PulseSpacing.xxs) {
                 ForEach(rows) { row in
                     HStack(spacing: PulseSpacing.small) {
                         AppIconView(bundlePath: row.bundlePath, kind: row.kind)
@@ -286,10 +320,7 @@ private struct EnergyUseList: View {
                             .foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
                             .help("Average power while it was running")
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.showApp(row.appKey) }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
+                    .modifier(OpensAppRow(appKey: row.appKey))
                 }
             }
         }
@@ -312,7 +343,8 @@ private struct BatteryHealthCard: View {
                     if let cycles = health.cycleCount { fact("Charge cycles", cycles.formatted()) }
                     if let temperature = health.temperatureCelsius {
                         fact("Temperature", Measurement(value: temperature, unit: UnitTemperature.celsius)
-                            .formatted(.measurement(width: .abbreviated, usage: .weather)))
+                            .formatted(.measurement(width: .abbreviated, usage: .weather,
+                                                    numberFormatStyle: .number.precision(.fractionLength(0)))))
                     }
                     if battery?.isOnACPower == true, let name = health.adapterName ?? health.adapterWatts.map({ "\($0) W adapter" }) {
                         fact("Charger", name)

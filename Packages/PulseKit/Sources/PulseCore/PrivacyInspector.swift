@@ -109,12 +109,25 @@ public struct StartupItem: Identifiable, Sendable, Hashable {
     public let keepAlive: Bool
     /// The app bundle the program lives in, if any.
     public let appBundlePath: String?
+    /// What a shell or interpreter was told to run, if the program is one.
+    public let script: String?
+
+    /// Shells and interpreters run many unrelated things, so a running `bash` says nothing about this item.
+    public var isInterpreter: Bool {
+        guard let program else { return false }
+        let name = (program as NSString).lastPathComponent
+        return ["sh", "bash", "zsh", "dash", "fish", "env", "node", "ruby", "perl", "osascript"].contains(name) || name.hasPrefix("python")
+    }
+
+    /// The path a running process must have to be this item, or `nil` when that can't be told from outside.
+    public var identifyingProgram: String? { isInterpreter ? nil : program }
 
     public var displayName: String {
         if let appBundlePath {
             return ((appBundlePath as NSString).lastPathComponent as NSString).deletingPathExtension
         }
-        if let program { return (program as NSString).lastPathComponent }
+        if let script { return (script as NSString).lastPathComponent }
+        if let program, !isInterpreter { return (program as NSString).lastPathComponent }
         return label
     }
 }
@@ -135,16 +148,27 @@ public enum StartupItemScanner {
                 guard let data = try? Data(contentsOf: file),
                       let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
                 else { continue }
-                let program = plist["Program"] as? String ?? (plist["ProgramArguments"] as? [String])?.first
-                let keepAlive: Bool
-                if let flag = plist["KeepAlive"] as? Bool { keepAlive = flag } else { keepAlive = plist["KeepAlive"] != nil }
-                items.append(StartupItem(
-                    label: plist["Label"] as? String ?? file.deletingPathExtension().lastPathComponent,
-                    program: program, plistPath: file.path, scope: scope,
-                    runAtLoad: plist["RunAtLoad"] as? Bool ?? false, keepAlive: keepAlive,
-                    appBundlePath: program.flatMap(AppAttribution.outermostAppBundle(in:))))
+                items.append(item(from: plist, file: file, scope: scope))
             }
         }
         return items.sorted { $0.displayName.localizedCaseInsensitiveCompare($1.displayName) == .orderedAscending }
+    }
+
+    static func item(from plist: [String: Any], file: URL, scope: StartupItem.Scope) -> StartupItem {
+        let arguments = plist["ProgramArguments"] as? [String] ?? []
+        let program = plist["Program"] as? String ?? arguments.first
+        let keepAlive: Bool
+        if let flag = plist["KeepAlive"] as? Bool { keepAlive = flag } else { keepAlive = plist["KeepAlive"] != nil }
+        func make(script: String?) -> StartupItem {
+            StartupItem(label: plist["Label"] as? String ?? file.deletingPathExtension().lastPathComponent,
+                        program: program, plistPath: file.path, scope: scope,
+                        runAtLoad: plist["RunAtLoad"] as? Bool ?? false, keepAlive: keepAlive,
+                        appBundlePath: program.flatMap(AppAttribution.outermostAppBundle(in:)), script: script)
+        }
+        let item = make(script: nil)
+        // Only a plain path to a script, never a command line (`bash -c "…"`), which could hold anything.
+        guard item.isInterpreter, let script = arguments.dropFirst().first(where: { !$0.hasPrefix("-") }),
+              script.hasPrefix("/"), !script.contains(" ") else { return item }
+        return make(script: script)
     }
 }

@@ -52,6 +52,16 @@ extension View {
     }
 }
 
+// MARK: Layout
+
+extension View {
+    /// Sets `isNarrow` when this view's width crosses `width`. Only the crossing updates state, so
+    /// resizing a window doesn't redraw its content for every point.
+    public func isNarrower(than width: CGFloat, _ isNarrow: Binding<Bool>) -> some View {
+        onGeometryChange(for: Bool.self) { $0.size.width < width } action: { isNarrow.wrappedValue = $0 }
+    }
+}
+
 // MARK: Text
 
 public struct SectionHeader<Trailing: View>: View {
@@ -100,6 +110,8 @@ public struct MetricValue: View {
 }
 
 public struct StatusBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
     let level: StatusLevel
     let text: String?
 
@@ -115,8 +127,131 @@ public struct StatusBadge: View {
             .foregroundStyle(level.color)
             .padding(.horizontal, PulseSpacing.small - 2)
             .padding(.vertical, PulseSpacing.xxs + 1)
-            .background(level.color.opacity(0.14), in: Capsule())
+            .background(level.color.opacity(colorScheme == .dark ? 0.14 : 0.12), in: Capsule())
+            .overlay {
+                if contrast == .increased {
+                    Capsule().strokeBorder(level.color.opacity(0.65), lineWidth: PulseOutline.enhanced)
+                }
+            }
             .accessibilityLabel("Status: \(text ?? level.label)")
+    }
+}
+
+/// Inline tinted banner for attention items, deliberate monitoring pauses, and macOS-initiated pauses.
+public struct NoticeBanner<Actions: View>: View {
+    public enum Tone: Sendable, Hashable {
+        case calm, elevated, critical
+
+        var color: Color {
+            switch self {
+            case .calm: PulseColor.brand
+            case .elevated: StatusLevel.elevated.color
+            case .critical: StatusLevel.critical.color
+            }
+        }
+
+        var defaultSymbol: String {
+            switch self {
+            case .calm: "pause.circle.fill"
+            case .elevated: StatusLevel.elevated.symbol
+            case .critical: StatusLevel.critical.symbol
+            }
+        }
+    }
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    let tone: Tone
+    let symbol: String
+    let title: String
+    let detail: String
+    let actions: Actions
+
+    public init(tone: Tone, symbol: String? = nil, title: String, detail: String,
+                @ViewBuilder actions: () -> Actions) {
+        self.tone = tone
+        self.symbol = symbol ?? tone.defaultSymbol
+        self.title = title
+        self.detail = detail
+        self.actions = actions()
+    }
+
+    public var body: some View {
+        HStack(alignment: .center, spacing: PulseSpacing.small + 2) {
+            Image(systemName: symbol)
+                .font(.system(size: 16))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(tone.color)
+            VStack(alignment: .leading, spacing: PulseSpacing.xxs) {
+                Text(title).font(PulseType.bodyEmphasized)
+                Text(detail)
+                    .font(PulseType.detail)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: PulseSpacing.small)
+            actions
+        }
+        .padding(.horizontal, PulseSpacing.medium + 2)
+        .padding(.vertical, PulseSpacing.medium)
+        .background(tone.color.opacity(colorScheme == .dark ? 0.14 : 0.11),
+                    in: RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous)
+                .strokeBorder(tone.color.opacity(contrast == .increased ? 0.6 : 0.2),
+                              lineWidth: contrast == .increased ? PulseOutline.enhanced : PulseOutline.hairline)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension NoticeBanner where Actions == EmptyView {
+    public init(tone: Tone, symbol: String? = nil, title: String, detail: String) {
+        self.init(tone: tone, symbol: symbol, title: title, detail: detail) { EmptyView() }
+    }
+}
+
+/// Compact framed KPI tile for Power and History summary strips.
+public struct SummaryMetricTile: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let title: String
+    let value: String
+    let subtitle: String?
+    let emphasized: Bool
+
+    public init(_ title: String, value: String, subtitle: String? = nil, emphasized: Bool = false) {
+        self.title = title
+        self.value = value
+        self.subtitle = subtitle
+        self.emphasized = emphasized
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: PulseSpacing.xxs + 1) {
+            Text(title)
+                .font(PulseType.sectionLabel)
+                .foregroundStyle(emphasized ? PulseColor.brand : .secondary)
+                .lineLimit(1)
+            Text(value)
+                .font(PulseType.metricMedium)
+                .lineLimit(1)
+            if let subtitle {
+                Text(subtitle)
+                    .font(PulseType.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, PulseSpacing.medium + 2)
+        .padding(.vertical, PulseSpacing.small + 2)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: PulseRadius.panel, style: .continuous)
+                .strokeBorder(emphasized ? PulseColor.brand.opacity(0.35) : Color(nsColor: .separatorColor),
+                              lineWidth: contrast == .increased ? PulseOutline.enhanced : PulseOutline.hairline)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -209,13 +344,19 @@ public struct Sparkline: View {
     // several places at once, and a path costs a fraction of a chart's layout.
     public var body: some View {
         let top = max(maximum ?? (values.max() ?? 1), 0.0001)
-        ZStack {
-            SparklineShape(values: values, maximum: top, closed: true)
-                .fill(LinearGradient(colors: [color.opacity(0.28), color.opacity(0.02)],
-                                     startPoint: .top, endPoint: .bottom))
-            SparklineShape(values: values, maximum: top, closed: false)
-                .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        ZStack(alignment: .bottom) {
+            // One reading isn't a trend: show an empty track rather than a flat line.
+            if values.count < 2 {
+                Capsule().fill(.quaternary).frame(height: 2)
+            } else {
+                SparklineShape(values: values, maximum: top, closed: true)
+                    .fill(LinearGradient(colors: [color.opacity(0.28), color.opacity(0.02)],
+                                         startPoint: .top, endPoint: .bottom))
+                SparklineShape(values: values, maximum: top, closed: false)
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+            }
         }
+        .frame(maxHeight: .infinity, alignment: .bottom)
         .accessibilityHidden(true)
     }
 }
@@ -256,14 +397,16 @@ public struct MetricTile<Footer: View>: View {
     let value: String
     let detail: String
     let status: StatusLevel?
+    let statusText: String?
     let footer: Footer
 
     public init(kind: MetricKind, value: String, detail: String, status: StatusLevel? = nil,
-                @ViewBuilder footer: () -> Footer) {
+                statusText: String? = nil, @ViewBuilder footer: () -> Footer) {
         self.kind = kind
         self.value = value
         self.detail = detail
         self.status = status
+        self.statusText = statusText
         self.footer = footer()
     }
 
@@ -276,8 +419,10 @@ public struct MetricTile<Footer: View>: View {
                         .font(PulseType.detail.weight(.semibold))
                     Text(kind.title).font(PulseType.sectionLabel).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
-                    if let status, status != .normal { StatusBadge(status) }
+                    if let status, status != .normal { StatusBadge(status, text: statusText) }
                 }
+                // The badge is taller than the text; a fixed height keeps the tiles in a row aligned.
+                .frame(height: 18)
                 MetricValue(value)
                 Text(detail)
                     .font(PulseType.detail)
@@ -292,7 +437,7 @@ public struct MetricTile<Footer: View>: View {
         .help(kind.explanation)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind.title)
-        .accessibilityValue("\(value). \(detail)\(status.map { ". Status \($0.label)" } ?? "")")
+        .accessibilityValue("\(value). \(detail)\(status.map { ". Status \(statusText ?? $0.label)" } ?? "")")
         .accessibilityHint(kind.explanation)
     }
 }
@@ -330,18 +475,24 @@ public struct TimelineChart: View {
     let kind: MetricKind
     let domain: ClosedRange<Date>
     let yMaximum: Double
+    let yAxisValues: [Double]?
     let format: (Double) -> String
+    let axisFormat: (Double) -> String
     @Binding var selection: Date?
     private let segmented: [(index: Int, point: TimelinePoint)]
     private let gaps: [ClosedRange<Date>]
     private let points: [TimelinePoint]
 
     public init(points: [TimelinePoint], kind: MetricKind, domain: ClosedRange<Date>, yMaximum: Double? = nil,
-                selection: Binding<Date?> = .constant(nil), format: @escaping (Double) -> String) {
+                yAxisValues: [Double]? = nil,
+                selection: Binding<Date?> = .constant(nil), axisFormat: ((Double) -> String)? = nil,
+                format: @escaping (Double) -> String) {
         self.points = points
         self.kind = kind
         self.domain = domain
+        self.yAxisValues = yAxisValues
         self.format = format
+        self.axisFormat = axisFormat ?? format
         self.yMaximum = max(yMaximum ?? (points.map(\.value).max() ?? 1) * 1.15, 0.0001)
         _selection = selection
         (segmented, gaps) = Self.analyse(points, domain: domain)
@@ -443,13 +594,37 @@ public struct TimelineChart: View {
         }
         .chartYScale(domain: 0...yMaximum)
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
-                AxisGridLine()
-                AxisValueLabel { if let number = value.as(Double.self) { Text(format(number)) } }
+            if let yAxisValues {
+                AxisMarks(position: .leading, values: yAxisValues) { value in
+                    AxisGridLine()
+                    AxisValueLabel { if let number = value.as(Double.self) { Text(axisFormat(number)) } }
+                }
+            } else {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in
+                    AxisGridLine()
+                    AxisValueLabel { if let number = value.as(Double.self) { Text(axisFormat(number)) } }
+                }
             }
         }
         .chartXSelection(value: $selection)
         .accessibilityLabel("\(kind.title) over time")
+    }
+}
+
+/// Explains the shaded stretches of a `TimelineChart`. Sits in the chart's header, clear of the data.
+public struct GapLegend: View {
+    public init() {}
+
+    public var body: some View {
+        HStack(spacing: PulseSpacing.xs) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(.quaternary)
+                .strokeBorder(.separator, lineWidth: PulseOutline.hairline)
+                .frame(width: 9, height: 9)
+            Text("Not recorded").font(PulseType.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .fixedSize()
+        .help("Your Mac was asleep, or Pulse wasn't running or was paused.")
     }
 }
 

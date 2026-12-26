@@ -35,6 +35,9 @@ struct OrivPulseApp: App {
             RootView()
                 .environment(model)
                 .environment(model.settings)
+                #if DEBUG
+                .captureContrast()
+                #endif
         }
         .defaultSize(width: 1180, height: 780)
         .windowToolbarStyle(.unified)
@@ -131,6 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         source.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
         source.resume()
         terminateSignal = source
+        NotificationCenter.default.addObserver(self, selector: #selector(sheetWillOpen),
+                                               name: NSWindow.willBeginSheetNotification, object: nil)
         UNUserNotificationCenter.current().delegate = self
         NotificationManager.registerCategories()
         #if DEBUG
@@ -148,6 +153,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     /// Pulse keeps monitoring from the menu bar after its window closes.
+    /// macOS ignores a request to quit while a sheet is open, such as the welcome sheet. None of Pulse's
+    /// sheets hold unsaved work, so let ⌘Q, updates, installers and logging out go ahead.
+    @objc private func sheetWillOpen(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        // The sheet is attached just after this notification.
+        RunLoop.main.perform(inModes: [.common]) {
+            MainActor.assumeIsolated {
+                for sheet in window.sheets { sheet.preventsApplicationTerminationWhenModal = false }
+            }
+        }
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
