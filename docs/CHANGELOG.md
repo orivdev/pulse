@@ -2,7 +2,7 @@
 
 Each version's section is what the update window shows and what its GitHub release says.
 
-## 1.3.0 (unreleased)
+## 1.3.0 (2026-12-26)
 
 New features and a clearer design on every screen. This includes everything planned for 1.2, which wasn't released on its own.
 
